@@ -362,6 +362,82 @@ func accountSessionError(err error) error {
 	return &gemini.ProtocolError{HTTPStatus: http.StatusServiceUnavailable, Message: "Gemini 账号会话失效：" + err.Error(), Retryable: true, Cause: err}
 }
 
+// generationStart 持有本次生成的首个账号槽和会话独占权，后台接口取得它后才确认接收请求
+type generationStart struct {
+	model          string
+	sessionKey     string
+	newSession     bool
+	rebuildable    bool
+	client         *gemini.Client
+	accountID      string
+	releaseSlot    func()
+	releaseSession func()
+}
+
+type generationStartKey struct{}
+
+func (start *generationStart) close() {
+	if start.releaseSlot != nil {
+		start.releaseSlot()
+		start.releaseSlot = nil
+	}
+	if start.releaseSession != nil {
+		start.releaseSession()
+		start.releaseSession = nil
+	}
+}
+
+func startGeneration(ctx context.Context, pool *balancer.AccountPool, sessionKey string, policy sessionPolicy, modelName string) (*generationStart, error) {
+	if err := modelKnown(ctx, pool, modelName); err != nil {
+		return nil, err
+	}
+	model := config.MapModel(modelName)
+	rebuildable := policy == sessionRebuild || isHistoryKey(sessionKey)
+	if isHistoryKey(sessionKey) && !pool.SessionIdle(sessionKey, model) {
+		sessionKey = ""
+	}
+	if _, _, _, exists := conversations.get(sessionKey); policy == sessionRebuild && !exists {
+		sessionKey = ""
+	}
+	start := &generationStart{model: model, sessionKey: sessionKey, rebuildable: rebuildable, newSession: sessionKey == ""}
+	if policy == sessionCreate && sessionKey != "" {
+		releaseSession, err := conversations.tryAcquire(ctx, sessionKey)
+		if err != nil {
+			return nil, err
+		}
+		start.releaseSession = releaseSession
+		_, _, _, exists := conversations.get(sessionKey)
+		start.newSession = !exists
+	}
+
+	selectionKey := start.sessionKey
+	if start.newSession {
+		selectionKey = ""
+	}
+	client, accountID, release, err := pool.AcquireForModel(ctx, selectionKey, model, nil)
+	if err == nil && client == nil && selectionKey != "" && accountID != "" {
+		if rebuildable {
+			start.sessionKey, start.newSession = "", true
+			client, accountID, release, err = pool.AcquireForModel(ctx, "", model, nil)
+		} else {
+			err = unavailableConversationAccount(ctx, pool, accountID, model)
+		}
+	}
+	if err == nil && client == nil {
+		err = capacityUnavailable(pool.ModelAvailability(ctx, model).Causes)
+	}
+	if err != nil {
+		start.close()
+		return nil, err
+	}
+	start.client, start.accountID, start.releaseSlot = client, accountID, release
+	return start, nil
+}
+
+func unavailableConversationAccount(ctx context.Context, pool *balancer.AccountPool, accountID string, model string) error {
+	return fmt.Errorf("%w: the account holding this conversation is unavailable (%s), and no saved history is available to continue on another account", balancer.ErrNoRequestSlot, pool.PublicAccountReason(ctx, accountID, model))
+}
+
 func runGenerationAttempts(
 	ctx context.Context,
 	pool *balancer.AccountPool,
@@ -379,31 +455,19 @@ func runGenerationAttempts(
 	trace := logging.FromContext(ctx)
 	trace.SetResponseID(responseID)
 	visibleOutput := func() bool { return projection != nil && projection.visibleOutput }
-	requestedModel := config.MapModel(modelName)
-	if err := modelKnown(ctx, pool, modelName); err != nil {
-		return generationResult{}, "", err
-	}
-	rebuildable := policy == sessionRebuild || isHistoryKey(sessionKey)
-	if isHistoryKey(sessionKey) && !pool.SessionIdle(sessionKey, requestedModel) {
-		sessionKey = ""
-	}
-	if _, _, _, exists := conversations.get(sessionKey); policy == sessionRebuild && !exists {
-		sessionKey = ""
-	}
-	releaseSession := func() {}
-	if policy == sessionCreate && sessionKey != "" {
+	trace.SetStage("选择账号")
+	start, _ := ctx.Value(generationStartKey{}).(*generationStart)
+	if start == nil {
 		var err error
-		releaseSession, err = conversations.acquire(ctx, sessionKey)
+		start, err = startGeneration(ctx, pool, sessionKey, policy, modelName)
 		if err != nil {
 			return generationResult{}, "", err
 		}
 	}
-	defer releaseSession()
-	newSession := policy == sessionCreate || sessionKey == ""
-	if policy == sessionCreate && sessionKey != "" {
-		_, _, _, exists := conversations.get(sessionKey)
-		newSession = !exists
-	}
+	defer start.close()
+	requestedModel := start.model
+	sessionKey = start.sessionKey
+	newSession, rebuildable := start.newSession, start.rebuildable
 
 	excludedAccountIDs := make(map[string]struct{})
 	// promptTokens 是新会话尝试因窗口不足失败时需要的输入 token 数，之后选号跳过上下文窗口装不下它的账号
@@ -414,10 +478,7 @@ func runGenerationAttempts(
 	ctx = context.WithValue(ctx, correctableKey{}, func() bool {
 		return !visibleOutput() && regenerated < regenerations && (sessionKey == "" || newSession || rebuildable)
 	})
-	availableAccounts := pool.Size()
-	if availableAccounts == 0 {
-		return generationResult{}, "", noAccountError(ctx, pool, modelName)
-	}
+	availableAccounts := max(pool.Size(), 1)
 	requestAttempts := 1
 	if sessionKey == "" || newSession {
 		requestAttempts = accountAttempts(availableAccounts)
@@ -446,43 +507,26 @@ func runGenerationAttempts(
 	lastFailedAt := time.Time{}
 	lastFailedAccount := ""
 	var lastErr error
-	// recoverAccounts 在账号都因频率限制不可用且一分钟内恢复时等待恢复并重新选号，首个可见输出之后不等待
-	recoverAccounts := func() bool {
-		if visibleOutput() || regenerated >= regenerations || !awaitAccountRecovery(ctx, pool, requestedModel) {
-			return false
-		}
-		regenerated++
-		usedRequestAttempts = 0
-		clear(excludedAccountIDs)
-		return true
-	}
-	// attemptsLeft 判断还能继续选号，账号都已试过且最后的错误是频率限制且未达额度换号上限时先等待恢复
-	attemptsLeft := func() bool {
-		if len(excludedAccountIDs) < availableAccounts || regenerating {
-			return true
-		}
-		return upstreamStatus(lastErr) == http.StatusTooManyRequests && !quotaSwitchExhausted() && recoverAccounts()
-	}
 	// retryPending 表示上一次尝试失败后要换号重试，取得下一个账号时才写入重试日志
 	retryPending := false
-	for attemptsLeft() {
+	for len(excludedAccountIDs) < availableAccounts || regenerating {
 		selectionKey := sessionKey
 		if newSession {
 			selectionKey = ""
 		}
-		trace.SetStage("等待账号")
+		trace.SetStage("选择账号")
 		excluded := excludedAccountIDs
 		if pinned != "" {
 			excluded = pool.OtherAccounts(pinned)
 		}
-		if _, excludedLast := excluded[lastFailedAccount]; !lastFailedAt.IsZero() && excludedLast && len(excludedAccountIDs) < availableAccounts {
-			if err := waitSwitchInterval(ctx, lastFailedAt, lastFailedAccount, ""); err != nil {
-				return generationResult{}, lastAccountID, err
+		client, accountID, releaseRequest := start.client, start.accountID, start.releaseSlot
+		start.client, start.accountID, start.releaseSlot = nil, "", nil
+		if client == nil {
+			var err error
+			client, accountID, releaseRequest, err = pool.AcquireForModel(ctx, selectionKey, requestedModel, excluded)
+			if err != nil {
+				return generationResult{}, accountID, err
 			}
-		}
-		client, accountID, releaseRequest, err := pool.AcquireForModel(ctx, selectionKey, requestedModel, excluded)
-		if err != nil {
-			return generationResult{}, accountID, err
 		}
 		if client == nil && regenerating {
 			regenerating = false
@@ -497,15 +541,12 @@ func runGenerationAttempts(
 					sessionKey, newSession, requestAttempts = "", true, accountAttempts(availableAccounts)
 					continue
 				}
-				return generationResult{}, accountID, &gemini.ProtocolError{HTTPStatus: 503, Message: fmt.Sprintf("The Gemini Web account that holds this conversation is unavailable (%s) and the conversation has no saved history to continue on another account", pool.PublicAccountReason(ctx, accountID, requestedModel))}
-			}
-			if (lastErr == nil || upstreamStatus(lastErr) == http.StatusTooManyRequests && !quotaSwitchExhausted()) && recoverAccounts() {
-				continue
+				return generationResult{}, accountID, unavailableConversationAccount(ctx, pool, accountID, requestedModel)
 			}
 			if lastErr != nil {
 				return generationResult{}, lastAccountID, lastErr
 			}
-			return generationResult{}, accountID, noAccountError(ctx, pool, requestedModel)
+			return generationResult{}, accountID, capacityUnavailable(pool.ModelAvailability(ctx, requestedModel).Causes)
 		}
 		if err := waitSwitchInterval(ctx, lastFailedAt, lastFailedAccount, accountID); err != nil {
 			releaseRequest()
@@ -563,14 +604,8 @@ func runGenerationAttempts(
 			continue
 		}
 		if errors.Is(err, gemini.ErrGuestAttachments) && !pool.RetryAfter(ctx, requestedModel).IsZero() && (sessionKey == "" || newSession || rebuildable) {
-			retrying := recoverAccounts()
 			trace.AttemptFailed(accountID, upstreamStatus(err), err)
-			retryPending = retrying
-			if !retrying {
-				return generationResult{}, accountID, noAccountError(ctx, pool, requestedModel)
-			}
-			sessionKey, newSession, requestAttempts = "", true, accountAttempts(availableAccounts)
-			continue
+			return generationResult{}, accountID, capacityUnavailable(pool.ModelAvailability(ctx, requestedModel).Causes)
 		}
 		if rebuildable && sessionKey != "" && !newSession && (isAccountContextError(err) || errors.Is(err, gemini.ErrGuestAttachments) || retryableAccountError(err) && !visibleOutput()) {
 			transient := gemini.TransientError(err) || isOutputMismatchError(err)
@@ -624,12 +659,7 @@ func runGenerationAttempts(
 			limitHit = usedRequestAttempts >= requestAttempts || nonQuotaSwitchExhausted()
 		}
 		if (sessionKey != "" && !newSession) || limitHit || !retryableAccountError(err) || visibleOutput() {
-			retrying := upstreamStatus(err) == http.StatusTooManyRequests && !limitHit && retryableAccountError(err) && recoverAccounts()
 			trace.AttemptFailed(accountID, upstreamStatus(err), err)
-			retryPending = retrying
-			if retrying {
-				continue
-			}
 			return generationResult{}, accountID, err
 		}
 		if isQuota {
@@ -699,21 +729,6 @@ func accountAttempts(available int) int {
 		return min(available, int(limit)+1)
 	}
 	return available
-}
-
-// awaitAccountRecovery 在账号全部冷却且最早的账号在 modelRecoveryWindow 内恢复时等到恢复，返回是否等待完成
-func awaitAccountRecovery(ctx context.Context, pool *balancer.AccountPool, modelID string) bool {
-	recoverAt := pool.RetryAfter(ctx, modelID)
-	wait := time.Until(recoverAt)
-	if recoverAt.IsZero() || wait > modelRecoveryWindow {
-		return false
-	}
-	select {
-	case <-ctx.Done():
-		return false
-	case <-time.After(wait):
-		return true
-	}
 }
 
 // regenerations 是首个可见输出之前生成流中断、5xx、固定失败文字或输出不符合请求要求时重新生成的次数上限，优先换用其他账号，没有其他账号时回到失败的账号

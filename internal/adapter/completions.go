@@ -157,7 +157,7 @@ func CompletionHandler(pool *balancer.AccountPool) gin.HandlerFunc {
 			return
 		}
 		prompts = repeatEach(prompts, n)
-		if err := awaitModel(c, pool, request.Model); err != nil {
+		if err := checkModelAvailability(c, pool, request.Model); err != nil {
 			writeOpenAIError(c, upstreamStatus(err), openAIUpstreamCode(err), err.Error())
 			return
 		}

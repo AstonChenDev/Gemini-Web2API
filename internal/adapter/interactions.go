@@ -164,7 +164,7 @@ func InteractionsHandler(pool *balancer.AccountPool, store *requestdb.Store) gin
 		if !ok {
 			return
 		}
-		if err := awaitModel(c, pool, model); err != nil {
+		if err := checkModelAvailability(c, pool, model); err != nil {
 			writeGeminiError(c, upstreamStatus(err), geminiUpstreamStatus(err), err.Error())
 			return
 		}

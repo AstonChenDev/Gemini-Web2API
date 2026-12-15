@@ -11,13 +11,12 @@ import (
 	"github.com/Mag1cFall/Gemini-Web2API/internal/gemini"
 	"github.com/Mag1cFall/Gemini-Web2API/internal/logging"
 	"github.com/Mag1cFall/Gemini-Web2API/internal/requestdb"
-	"golang.org/x/sync/semaphore"
 )
 
 // conversationRegistry 保存不可变响应快照和线性会话锁，配置账本库后会话写入 sessions 表并在重启后恢复
 type conversationRegistry struct {
 	states map[string]conversationEntry
-	locks  map[string]*conversationLock
+	locks  map[string]struct{}
 	ttl    time.Duration
 	lastGC time.Time
 	store  *requestdb.Store
@@ -45,14 +44,9 @@ type conversationEntry struct {
 	expiresAt     time.Time
 }
 
-type conversationLock struct {
-	slot *semaphore.Weighted
-	refs int
-}
-
 var conversations = conversationRegistry{
 	states:    make(map[string]conversationEntry),
-	locks:     make(map[string]*conversationLock),
+	locks:     make(map[string]struct{}),
 	ttl:       30 * time.Minute,
 	temporary: make(map[string]temporaryChat),
 	active:    make(map[string]int),
@@ -333,36 +327,21 @@ func bindRestoredSessions(pool *balancer.AccountPool, sessions []requestdb.Store
 	}
 }
 
-// acquire 在请求生命周期内取得线性会话的独占权
-func (r *conversationRegistry) acquire(ctx context.Context, key string) (func(), error) {
-	if key == "" {
-		return func() {}, nil
-	}
-
-	r.mu.Lock()
-	lock := r.locks[key]
-	if lock == nil {
-		lock = &conversationLock{slot: semaphore.NewWeighted(1)}
-		r.locks[key] = lock
-	}
-	lock.refs++
-	r.mu.Unlock()
-
-	releaseReference := func() {
-		r.mu.Lock()
-		lock.refs--
-		if lock.refs == 0 {
-			delete(r.locks, key)
-		}
-		r.mu.Unlock()
-	}
-	if err := lock.slot.Acquire(ctx, 1); err != nil {
-		releaseReference()
+// tryAcquire 在请求生命周期内取得线性会话的独占权，已有请求持有时立即返回容量错误
+func (r *conversationRegistry) tryAcquire(ctx context.Context, key string) (func(), error) {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, busy := r.locks[key]; busy {
+		return nil, balancer.ErrNoRequestSlot
+	}
+	r.locks[key] = struct{}{}
 	return func() {
-		lock.slot.Release(1)
-		releaseReference()
+		r.mu.Lock()
+		delete(r.locks, key)
+		r.mu.Unlock()
 	}, nil
 }
 

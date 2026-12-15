@@ -163,7 +163,7 @@ func GeminiRouterHandler(pool *balancer.AccountPool, store *requestdb.Store) gin
 			writeGeminiError(c, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
 			return
 		}
-		if err := awaitModel(c, pool, model); err != nil {
+		if err := checkModelAvailability(c, pool, model); err != nil {
 			writeGeminiError(c, upstreamStatus(err), geminiUpstreamStatus(err), err.Error())
 			return
 		}

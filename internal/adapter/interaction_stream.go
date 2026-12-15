@@ -255,14 +255,21 @@ func interactionStepStream(step gin.H) (start gin.H, delta gin.H) {
 
 // streamInteraction 以事件流返回交互；background 时保存 in_progress 的交互，客户端断开后生成继续并保存结果
 func streamInteraction(c *gin.Context, pool *balancer.AccountPool, store *requestdb.Store, run interactionRun) {
-	setSSEHeaders(c)
 	ctx := c.Request.Context()
 	if run.request.Background {
+		start, err := startGeneration(ctx, pool, run.sessionKey, run.policy, run.model)
+		if err != nil {
+			writeGeminiError(c, upstreamStatus(err), geminiUpstreamStatus(err), err.Error())
+			return
+		}
+		defer start.close()
 		var done func()
 		ctx, done = detachStream(c, run.id)
 		defer done()
+		ctx = context.WithValue(ctx, generationStartKey{}, start)
 		saveInteraction(ctx, store, run, run.object("in_progress", nil))
 	}
+	setSSEHeaders(c)
 	keepalive, stop := startStreamWriter(c, openAIKeepalive, !run.request.Background)
 	defer stop()
 	stream := newInteractionStream(c.Writer, run.id, run.request.Background)
@@ -329,9 +336,14 @@ func interactionCitations(object gin.H) []gemini.Citation {
 
 // startBackgroundInteraction 保存 in_progress 的交互并立即返回，生成在独立的请求跟踪中进行，结果写入账本库
 func startBackgroundInteraction(c *gin.Context, pool *balancer.AccountPool, store *requestdb.Store, run interactionRun) {
+	start, err := startGeneration(c.Request.Context(), pool, run.sessionKey, run.policy, run.model)
+	if err != nil {
+		writeGeminiError(c, upstreamStatus(err), geminiUpstreamStatus(err), err.Error())
+		return
+	}
 	started := run.object("in_progress", nil)
 	saveInteraction(c.Request.Context(), store, run, started)
-	startBackgroundJob(c, store, run.id, "interactions", run.model, len(run.input), len(run.request.Tools), func(ctx context.Context, background *gin.Context) (func(), error) {
+	startBackgroundJob(c, store, start, run.id, "interactions", run.model, len(run.input), len(run.request.Tools), func(ctx context.Context, background *gin.Context) (func(), error) {
 		object, _, err := run.execute(background, ctx, pool, nil, nil)
 		if err != nil {
 			return nil, err

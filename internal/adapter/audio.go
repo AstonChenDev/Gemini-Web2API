@@ -67,7 +67,7 @@ func SpeechHandler(pool *balancer.AccountPool) gin.HandlerFunc {
 			writeOpenAIError(c, http.StatusBadRequest, "invalid_request", fmt.Sprintf("stream_format must be audio or sse, got %q", request.StreamFormat))
 			return
 		}
-		if err := awaitModel(c, pool, request.Model); err != nil {
+		if err := checkModelAvailability(c, pool, request.Model); err != nil {
 			writeOpenAIError(c, upstreamStatus(err), openAIUpstreamCode(err), err.Error())
 			return
 		}
@@ -132,12 +132,7 @@ func speechWithFailover(c *gin.Context, pool *balancer.AccountPool, modelID stri
 	lastFailedAccount := ""
 	var lastErr error
 	for {
-		if !lastFailedAt.IsZero() && len(excluded) < poolSize {
-			if err := waitSwitchInterval(ctx, lastFailedAt, lastFailedAccount, ""); err != nil {
-				return nil, cancelledError(ctx, err)
-			}
-		}
-		trace.SetStage("等待账号")
+		trace.SetStage("选择账号")
 		client, accountID, release, err := pool.AcquireForModel(ctx, "", modelID, excluded)
 		if err != nil {
 			return nil, cancelledError(ctx, err)
@@ -146,7 +141,11 @@ func speechWithFailover(c *gin.Context, pool *balancer.AccountPool, modelID stri
 			if lastErr != nil {
 				return nil, lastErr
 			}
-			return nil, &gemini.ProtocolError{HTTPStatus: http.StatusServiceUnavailable, Message: "No account is ready for the requested model"}
+			return nil, capacityUnavailable(pool.ModelAvailability(ctx, modelID).Causes)
+		}
+		if err := waitSwitchInterval(ctx, lastFailedAt, lastFailedAccount, accountID); err != nil {
+			release()
+			return nil, cancelledError(ctx, err)
 		}
 		if lastErr != nil {
 			trace.RetryLastAttempt()
@@ -390,7 +389,7 @@ func transcriptionHandler(pool *balancer.AccountPool, task transcriptionTask) gi
 			writeOpenAIError(c, http.StatusBadRequest, "invalid_request", "model is required")
 			return
 		}
-		if err := awaitModel(c, pool, request.model); err != nil {
+		if err := checkModelAvailability(c, pool, request.model); err != nil {
 			writeOpenAIError(c, upstreamStatus(err), openAIUpstreamCode(err), err.Error())
 			return
 		}
@@ -478,19 +477,26 @@ func transcriptionHandler(pool *balancer.AccountPool, task transcriptionTask) gi
 // streamTranscription 以 transcript.text.delta 与 transcript.text.done 事件流式输出转写
 func streamTranscription(c *gin.Context, pool *balancer.AccountPool, request transcriptionRequest, id string, bridge ToolBridge, prepare func(*gemini.Client, bool) (string, []gemini.FileData, error)) {
 	setSSEHeaders(c)
-	defer startKeepalive(c, openAIKeepalive)()
+	stream, stop := holdStream(c, openAIKeepalive)
+	defer stop()
 	projection := newStreamProjection(bridge, false)
 	result, accountID, err := runGeneration(c.Request.Context(), pool, "", sessionCreate, request.model, id, generationMedia{}, gemini.ThinkingLow, bridge, prepare,
 		func(event gemini.Event) error {
 			return projection.project(event, func(event gemini.Event) error {
+				stream.release()
 				return writeSSEJSON(c.Writer, gin.H{"type": "transcript.text.delta", "delta": event.Delta})
 			})
 		}, projection)
 	c.Set("account_id", accountID)
 	if err != nil {
-		_ = writeOpenAIStreamError(c.Writer, upstreamStatus(err), openAIUpstreamCode(err), streamFailure(c, err))
+		if stream.reject() {
+			writeOpenAIError(c, upstreamStatus(err), openAIUpstreamCode(err), err.Error())
+		} else {
+			_ = writeOpenAIStreamError(c.Writer, upstreamStatus(err), openAIUpstreamCode(err), streamFailure(c, err))
+		}
 		return
 	}
+	stream.release()
 	primary := result.Accumulator.Primary()
 	if projection.bufferText {
 		if rest := renderCandidateMarkdown(primary.Text, primary, projection.textRunes); rest != "" {

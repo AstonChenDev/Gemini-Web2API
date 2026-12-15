@@ -53,12 +53,6 @@ func (w *keepaliveWriter) setPulse(pulse func()) {
 	w.pulse = pulse
 }
 
-// startKeepalive 替换 c.Writer 并开始发送保活帧，返回的函数停止发送并等待后台写入结束
-func startKeepalive(c *gin.Context, frame []byte) func() {
-	_, stop := startStreamWriter(c, frame, false)
-	return stop
-}
-
 // holdStream 与 startKeepalive 相同，但 release 或开始 keepaliveInterval 之后才写出响应头与暂存的输出
 func holdStream(c *gin.Context, frame []byte) (*keepaliveWriter, func()) {
 	return startStreamWriter(c, frame, true)

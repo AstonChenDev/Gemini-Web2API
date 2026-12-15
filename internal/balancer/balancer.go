@@ -5,11 +5,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"math/rand/v2"
 	"slices"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -21,6 +19,9 @@ import (
 
 // SourceGuest 是访客会话的来源
 const SourceGuest = "guest"
+
+// ErrNoRequestSlot 表示请求范围内没有空闲请求槽
+var ErrNoRequestSlot = errors.New("Insufficient capacity: no request slots are available")
 
 // 账号状态
 const (
@@ -161,10 +162,8 @@ type AccountPool struct {
 	transport     func()
 	// captcha 是账号被人机验证页拦截时调用的函数
 	captcha func(accountID string, proxy string, pooled bool)
-	// changed 在账号状态、冷却或请求槽变化时关闭并替换，唤醒等待账号的请求
+	// changed 在账号状态或冷却变化时关闭并替换，通知账号管理器
 	changed chan struct{}
-	// queues 为按排队键分组、按到达顺序排列的等待请求唤醒通道
-	queues map[string][]chan struct{}
 	// restored 为上次运行保存、账号尚未就绪的冷却，账号就绪时恢复
 	restored map[string][]Cooldown
 	// saveCooldowns 为冷却变化后保存全部冷却的函数
@@ -197,7 +196,6 @@ func NewAccountPool(cooldown time.Duration, sessionTTL time.Duration) *AccountPo
 		sessionTTL: sessionTTL,
 		index:      rand.Uint64(),
 		changed:    make(chan struct{}),
-		queues:     make(map[string][]chan struct{}),
 		restored:   make(map[string][]Cooldown),
 	}
 }
@@ -316,7 +314,6 @@ func (p *AccountPool) SetClient(accountID string, client *gemini.Client) {
 	defer p.mu.Unlock()
 	if entry := p.entry(accountID); entry != nil {
 		entry.Client = client
-		client.SetReleaseHook(p.notify)
 		p.notifyLocked()
 	}
 }
@@ -460,146 +457,44 @@ func (p *AccountPool) Client(accountID string) *gemini.Client {
 	return nil
 }
 
-// AcquireForModel 选择可调度该模型的账号并占用一个请求槽，返回客户端、账号与释放函数；同一排队键的请求按到达顺序排队，队首在任一账号空出、就绪或状态变化后重新选择，没有可调度账号时客户端为空
+// AcquireForModel 立即选择账号并占用请求槽；可调度账号的槽已满时返回 ErrNoRequestSlot，无可调度账号时客户端为空
 func (p *AccountPool) AcquireForModel(ctx context.Context, sessionKey string, modelID string, excludedAccountIDs map[string]struct{}) (*gemini.Client, string, func(), error) {
-	excludedAccountIDs = p.scopeExcluded(ctx, modelID, excludedAccountIDs)
-	key, wake := p.joinQueue(sessionKey, modelID, excludedAccountIDs)
-	defer p.leaveQueue(key, wake)
-	accountID := ""
-	for {
-		if p.queueHead(key, wake) {
-			var client *gemini.Client
-			client, accountID = p.NextForModelExcluding(sessionKey, modelID, excludedAccountIDs)
-			if client == nil {
-				return nil, accountID, nil, nil
-			}
-			if release, ok := client.TryAcquireRequest(); ok {
-				return client, accountID, release, nil
-			}
-		}
-		var recovered <-chan time.Time
-		if until := p.nextRecovery(modelID, excludedAccountIDs); !until.IsZero() {
-			recovered = time.After(time.Until(until))
-		}
-		select {
-		case <-ctx.Done():
-			return nil, accountID, nil, ctx.Err()
-		case <-wake:
-		case <-recovered:
-		}
-	}
-}
-
-// nextRecovery 返回未排除、支持该模型的就绪账号中最早结束冷却的时间，没有冷却中的账号时为零值
-func (p *AccountPool) nextRecovery(modelID string, excludedAccountIDs map[string]struct{}) time.Time {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	now := time.Now()
-	var earliest time.Time
-	for _, entry := range p.entries {
-		if _, skip := excludedAccountIDs[entry.AccountID]; skip || entry.Client == nil || entry.State != StateReady || !entry.supportsModel(modelID) {
-			continue
-		}
-		if until := p.blockedUntil(entry, now, modelID); !until.IsZero() && (earliest.IsZero() || until.Before(earliest)) {
-			earliest = until
-		}
+	if err := ctx.Err(); err != nil {
+		return nil, "", nil, err
 	}
-	return earliest
-}
 
-// joinQueue 把请求排到排队键的队尾，返回排队键与唤醒通道；排队键为模型、会话绑定的账号与排除的账号
-func (p *AccountPool) joinQueue(sessionKey string, modelID string, excludedAccountIDs map[string]struct{}) (string, chan struct{}) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	bound := ""
-	if binding, ok := p.sessions[sessionKey]; ok && sessionKey != "" && time.Now().Before(binding.ExpiresAt) {
-		bound = binding.AccountID
-	}
-	key := modelID + "\x00" + bound + "\x00" + strings.Join(slices.Sorted(maps.Keys(excludedAccountIDs)), ",")
-	wake := make(chan struct{}, 1)
-	p.queues[key] = append(p.queues[key], wake)
-	return key, wake
-}
-
-// leaveQueue 移除排队请求，它位于队首时唤醒下一个请求
-func (p *AccountPool) leaveQueue(key string, wake chan struct{}) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	waiters := p.queues[key]
-	index := slices.Index(waiters, wake)
-	waiters = slices.Delete(waiters, index, index+1)
-	if len(waiters) == 0 {
-		delete(p.queues, key)
-		return
-	}
-	p.queues[key] = waiters
-	if index == 0 {
-		signal(waiters[0])
-	}
-}
-
-// queueHead 报告排队请求是否位于队首
-func (p *AccountPool) queueHead(key string, wake chan struct{}) bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.queues[key][0] == wake
-}
-
-// signal 不阻塞地唤醒排队请求
-func signal(wake chan struct{}) {
-	select {
-	case wake <- struct{}{}:
-	default:
-	}
-}
-
-// notify 唤醒等待账号的请求
-func (p *AccountPool) notify() {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.notifyLocked()
-}
-
-// notifyLocked 唤醒等待账号变化的调用方与每个排队键的队首，调用方持有 p.mu
-func (p *AccountPool) notifyLocked() {
-	close(p.changed)
-	p.changed = make(chan struct{})
-	for _, waiters := range p.queues {
-		signal(waiters[0])
-	}
-}
-
-// NextForModelExcluding 选择会话绑定的账号或未排除的同能力账号，会话绑定的账号被排除或不可调度时客户端为空并返回该账号
-func (p *AccountPool) NextForModelExcluding(sessionKey string, modelID string, excludedAccountIDs map[string]struct{}) (*gemini.Client, string) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
+	excluded := p.scopeExcludedLocked(ctx, modelID, excludedAccountIDs)
 	now := time.Now()
 	p.cleanupSessions(now)
-
-	if sessionKey != "" {
-		if binding, ok := p.sessions[sessionKey]; ok && now.Before(binding.ExpiresAt) {
-			entry := p.entry(binding.AccountID)
-			_, excluded := excludedAccountIDs[binding.AccountID]
-			if entry != nil && !excluded && p.schedulable(entry, now, modelID) {
-				entry.LastUsed = now
-				p.sessions[sessionKey] = sessionBinding{AccountID: entry.AccountID, ExpiresAt: now.Add(p.sessionTTL)}
-				return entry.Client, entry.AccountID
-			}
-			return nil, binding.AccountID
+	var entry *accountEntry
+	if binding, ok := p.sessions[sessionKey]; ok && sessionKey != "" && now.Before(binding.ExpiresAt) {
+		entry = p.entry(binding.AccountID)
+		if _, skip := excluded[binding.AccountID]; entry == nil || skip || !p.schedulable(entry, now, modelID) {
+			return nil, binding.AccountID, nil, nil
+		}
+	} else {
+		entry = p.nextAvailable(now, modelID, excluded)
+		if entry == nil {
+			return nil, "", nil, nil
 		}
 	}
-
-	entry := p.nextAvailable(now, modelID, excludedAccountIDs)
-	if entry == nil {
-		return nil, ""
+	release, ok := entry.Client.TryAcquireRequest()
+	if !ok {
+		return nil, "", nil, ErrNoRequestSlot
 	}
-
 	entry.LastUsed = now
 	if sessionKey != "" {
 		p.sessions[sessionKey] = sessionBinding{AccountID: entry.AccountID, ExpiresAt: now.Add(p.sessionTTL)}
 	}
-	return entry.Client, entry.AccountID
+	return entry.Client, entry.AccountID, release, nil
+}
+
+// notifyLocked 通知账号状态已变化，调用方持有 p.mu
+func (p *AccountPool) notifyLocked() {
+	close(p.changed)
+	p.changed = make(chan struct{})
 }
 
 // SessionIdle 判断会话绑定的账号可调度该模型且有空闲请求槽
@@ -1140,7 +1035,7 @@ func (p *AccountPool) unavailableReason(e *accountEntry, now time.Time, modelID 
 	return e.AccountID + " " + string(e.State)
 }
 
-// Changed 返回账号状态下一次变化或请求槽释放时关闭的通道
+// Changed 返回账号状态下一次变化时关闭的通道
 func (p *AccountPool) Changed() <-chan struct{} {
 	p.mu.Lock()
 	defer p.mu.Unlock()

@@ -72,15 +72,17 @@ type backgroundRun func(ctx context.Context, background *gin.Context) (save func
 
 // startBackgroundJob 在独立的请求跟踪中于新协程运行后台任务 id，客户端的请求结束后任务继续，cancelResponseJob 可停止它
 // run 出错或 panic 时错误按上游状态记入请求跟踪，并以 failed 返回的 save 保存失败结果；任务没有被取消时调用 save，最后把这次请求写入账本
-func startBackgroundJob(c *gin.Context, store *requestdb.Store, id string, kind string, model string, inputs int, tools int, run backgroundRun, failed func(ctx context.Context, background *gin.Context, err error) (save func())) {
+func startBackgroundJob(c *gin.Context, store *requestdb.Store, start *generationStart, id string, kind string, model string, inputs int, tools int, run backgroundRun, failed func(ctx context.Context, background *gin.Context, err error) (save func())) {
 	parent := logging.FromContext(c.Request.Context())
-	trace, ctx := logging.NewRequest(withBackgroundJob(context.WithoutCancel(c.Request.Context())), c.Request.Method, c.Request.URL.Path, c.ClientIP())
+	parentContext := context.WithValue(c.Request.Context(), generationStartKey{}, start)
+	trace, ctx := logging.NewRequest(withBackgroundJob(context.WithoutCancel(parentContext)), c.Request.Method, c.Request.URL.Path, c.ClientIP())
 	trace.SetAPIKey(parent.APIKey())
 	trace.Begin(kind, model, false, inputs, tools)
 	startResponseJob(id, trace.Cancel)
 	background := c.Copy()
 	background.Request = c.Request.Clone(ctx)
 	go func() {
+		defer start.close()
 		save, err := run.recovered(ctx, background)
 		status := http.StatusOK
 		if err != nil {
@@ -233,10 +235,15 @@ func saveResponse(ctx context.Context, store *requestdb.Store, request Responses
 
 // startBackgroundResponse 保存 queued 响应并立即返回，生成在独立的请求跟踪中进行，结果写入账本库
 func startBackgroundResponse(c *gin.Context, pool *balancer.AccountPool, store *requestdb.Store, request ResponsesRequest, run responsesRun) {
+	start, err := startGeneration(c.Request.Context(), pool, run.sessionKey, run.policy, request.Model)
+	if err != nil {
+		writeOpenAIError(c, upstreamStatus(err), openAIUpstreamCode(err), err.Error())
+		return
+	}
 	shell := responseShell(run.id, config.MapModel(request.Model), run.created, "queued")
 	applyRequestFields(shell, request)
 	saveResponse(c.Request.Context(), store, request, run.id, run.created, shell)
-	startBackgroundJob(c, store, run.id, "responses", request.Model, responsesInputCount(request.Input), len(request.Tools), func(ctx context.Context, background *gin.Context) (func(), error) {
+	startBackgroundJob(c, store, start, run.id, "responses", request.Model, responsesInputCount(request.Input), len(request.Tools), func(ctx context.Context, background *gin.Context) (func(), error) {
 		running := responseShell(run.id, config.MapModel(request.Model), run.created, "in_progress")
 		applyRequestFields(running, request)
 		saveResponse(ctx, store, request, run.id, run.created, running)

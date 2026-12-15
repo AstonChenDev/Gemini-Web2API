@@ -46,7 +46,7 @@ func ClaudeMessagesHandler(pool *balancer.AccountPool) gin.HandlerFunc {
 			writeClaudeError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 			return
 		}
-		if err := awaitModel(c, pool, request.Model); err != nil {
+		if err := checkModelAvailability(c, pool, request.Model); err != nil {
 			writeClaudeError(c, upstreamStatus(err), claudeUpstreamType(err), err.Error())
 			return
 		}

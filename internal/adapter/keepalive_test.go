@@ -20,7 +20,7 @@ func TestGeminiStreamHeartbeatFrames(t *testing.T) {
 				recorder := httptest.NewRecorder()
 				c, _ := gin.CreateTestContext(recorder)
 				c.Request = httptest.NewRequest("POST", "/v1beta/models/m:streamGenerateContent?alt=sse", nil)
-				stop := startKeepalive(c, geminiKeepalive)
+				_, stop := startStreamWriter(c, geminiKeepalive, false)
 				silence := time.Duration(beats)*keepaliveInterval + 1500*time.Millisecond
 				for _, text := range []string{"one", "two", "three"} {
 					time.Sleep(silence)

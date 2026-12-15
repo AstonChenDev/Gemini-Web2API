@@ -91,7 +91,8 @@ func parseDiarizedTranscript(bridge ToolBridge, text string) (diarizedTranscript
 // streamDiarizedTranscription 以 transcript.text.segment 与 transcript.text.done 事件流式输出带说话人的转写
 func streamDiarizedTranscription(c *gin.Context, pool *balancer.AccountPool, request transcriptionRequest, id string, bridge ToolBridge, prepare func(*gemini.Client, bool) (string, []gemini.FileData, error)) {
 	setSSEHeaders(c)
-	defer startKeepalive(c, openAIKeepalive)()
+	stream, stop := holdStream(c, openAIKeepalive)
+	defer stop()
 	result, accountID, err := runGeneration(c.Request.Context(), pool, "", sessionCreate, request.model, id, generationMedia{}, gemini.ThinkingLow, bridge, prepare, nil, nil)
 	c.Set("account_id", accountID)
 	var transcript diarizedTranscript
@@ -102,9 +103,14 @@ func streamDiarizedTranscription(c *gin.Context, pool *balancer.AccountPool, req
 		}
 	}
 	if err != nil {
-		_ = writeOpenAIStreamError(c.Writer, upstreamStatus(err), openAIUpstreamCode(err), streamFailure(c, err))
+		if stream.reject() {
+			writeOpenAIError(c, upstreamStatus(err), openAIUpstreamCode(err), err.Error())
+		} else {
+			_ = writeOpenAIStreamError(c.Writer, upstreamStatus(err), openAIUpstreamCode(err), streamFailure(c, err))
+		}
 		return
 	}
+	stream.release()
 	for _, segment := range diarizedSegments(transcript.Segments) {
 		if err := writeSSEJSON(c.Writer, segment); err != nil {
 			return

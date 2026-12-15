@@ -37,9 +37,14 @@ func (p *AccountPool) SetAPIKeyAccounts(accounts map[string][]string) {
 
 // scopeExcluded 返回并入请求范围之外账号与访客会话的排除集合：请求指定了处理账号时只留该账号，否则按 API key 与目标模型的绑定和上下文窗口能否装下请求排除，都不排除时原样返回
 func (p *AccountPool) scopeExcluded(ctx context.Context, modelID string, excluded map[string]struct{}) map[string]struct{} {
-	key, _ := ctx.Value(apiKeyContextKey{}).(string)
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	return p.scopeExcludedLocked(ctx, modelID, excluded)
+}
+
+// scopeExcludedLocked 计算当前请求的账号范围，调用方持有 p.mu
+func (p *AccountPool) scopeExcludedLocked(ctx context.Context, modelID string, excluded map[string]struct{}) map[string]struct{} {
+	key, _ := ctx.Value(apiKeyContextKey{}).(string)
 	if requested := requestAccount(ctx); requested != "" {
 		result := maps.Clone(excluded)
 		if result == nil {

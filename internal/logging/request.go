@@ -807,7 +807,7 @@ func (r *Request) watch(now time.Time) {
 	var fields []any
 	switch r.phase {
 	case phaseQueued:
-		message, fields = "等待可用账号", []any{"已等待", waited, "当前", r.stageOr("选择账号"), "模型", r.info.Model}
+		message, fields = "请求准备等待", []any{"已等待", waited, "当前", r.stageOr("选择账号"), "模型", r.info.Model}
 	case phasePreparing:
 		message, fields = "请求准备等待", []any{"已等待", waited, "当前", r.stageOr("发送生成请求"), "模型", r.info.Model}
 	case phaseAwaiting:

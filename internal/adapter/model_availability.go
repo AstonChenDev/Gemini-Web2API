@@ -8,17 +8,12 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/Mag1cFall/Gemini-Web2API/internal/balancer"
 	"github.com/Mag1cFall/Gemini-Web2API/internal/config"
 	"github.com/Mag1cFall/Gemini-Web2API/internal/gemini"
-	"github.com/Mag1cFall/Gemini-Web2API/internal/logging"
 	"github.com/gin-gonic/gin"
 )
-
-// modelRecoveryWindow 是全部账号冷却时请求排队等待的时限：最早恢复的账号在该时长内恢复时等待，否则返回 429
-const modelRecoveryWindow = time.Minute
 
 // errCatalogNotReady 是没有任何账号已就绪或已读取模型目录时的错误
 var errCatalogNotReady = &gemini.ProtocolError{HTTPStatus: http.StatusServiceUnavailable, Message: "No model catalog is ready yet: accounts and the guest session are still loading"}
@@ -146,53 +141,30 @@ func withCauses(message string, causes []string) string {
 	return message + " (" + strings.Join(causes, "; ") + ")"
 }
 
-// cooldownError 是支持该模型的账号全部冷却时的 429 错误，恢复时间只由 Retry-After 与消息末尾的重试秒数给出
-func cooldownError(modelName string, causes []string) error {
-	return &gemini.ProtocolError{HTTPStatus: http.StatusTooManyRequests, Message: withCauses(fmt.Sprintf("Rate limit exceeded: every Gemini Web account that serves model %q is cooling down", modelName), causes)}
-}
-
-// noAccountError 返回没有账号可用时的错误：全部冷却时为 429，否则为可重试的 503
-func noAccountError(ctx context.Context, pool *balancer.AccountPool, modelName string) error {
-	if pool.RetryAfter(ctx, modelName).IsZero() {
-		return &gemini.ProtocolError{HTTPStatus: http.StatusServiceUnavailable, Message: "No Gemini Web account is available", Retryable: true}
+// capacityUnavailable 返回本服务当前无法分配请求槽的错误，可附加账号不可调度的公开原因
+func capacityUnavailable(causes []string) error {
+	if len(causes) == 0 {
+		return balancer.ErrNoRequestSlot
 	}
-	return cooldownError(modelName, pool.ModelAvailability(ctx, modelName).Causes)
+	return fmt.Errorf("%w (%s)", balancer.ErrNoRequestSlot, strings.Join(causes, "; "))
 }
 
-// awaitModel 判断模型能否调度：已在设置中关闭或识别失败按 modelKnown，支持该模型的账号都未就绪时为 503 并列出原因，全部冷却时最早恢复的账号在 modelRecoveryWindow 内恢复则等待，否则为 429
-func awaitModel(c *gin.Context, pool *balancer.AccountPool, modelName string) error {
+// checkModelAvailability 校验模型及账号范围，没有可调度的账号时立即返回容量错误
+func checkModelAvailability(c *gin.Context, pool *balancer.AccountPool, modelName string) error {
 	if err := hiddenModelError(pool, modelName); err != nil {
 		return err
 	}
-	modelID := config.MapModel(modelName)
-	for {
-		changed := pool.Changed()
-		availability := pool.ModelAvailability(c.Request.Context(), modelID)
-		switch {
-		case availability.Ready:
-			return nil
-		case !availability.Catalog || !availability.Known:
-			if err := modelKnown(c.Request.Context(), pool, modelName); err != nil {
-				return err
-			}
-			return catalogError(modelName, availability, fmt.Sprintf("模型 %q 不在当前 API key 绑定账号的模型目录中", modelName))
+	ctx := c.Request.Context()
+	availability := pool.ModelAvailability(ctx, config.MapModel(modelName))
+	switch {
+	case availability.Ready:
+		return nil
+	case !availability.Catalog || !availability.Known:
+		if err := modelKnown(ctx, pool, modelName); err != nil {
+			return err
 		}
-		recoverAt := pool.RetryAfter(c.Request.Context(), modelID)
-		if recoverAt.IsZero() {
-			return &gemini.ProtocolError{HTTPStatus: http.StatusServiceUnavailable, Message: withCauses(fmt.Sprintf("No Gemini Web account can serve model %q right now", modelName), availability.Causes)}
-		}
-		wait := time.Until(recoverAt)
-		if wait > modelRecoveryWindow {
-			return cooldownError(modelName, availability.Causes)
-		}
-		timer := time.NewTimer(wait)
-		select {
-		case <-c.Request.Context().Done():
-			timer.Stop()
-			return &gemini.ProtocolError{HTTPStatus: logging.StatusClientClosed, Message: "客户端在等待账号恢复时断开"}
-		case <-changed:
-		case <-timer.C:
-		}
-		timer.Stop()
+		return catalogError(modelName, availability, fmt.Sprintf("模型 %q 不在当前 API key 绑定账号的模型目录中", modelName))
+	default:
+		return capacityUnavailable(availability.Causes)
 	}
 }

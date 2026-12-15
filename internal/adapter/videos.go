@@ -75,8 +75,8 @@ type videoResult struct {
 }
 
 // runVideoJob 在独立的请求跟踪中生成视频并保存成品，update 在开始与结束时写入协议对象
-func runVideoJob(c *gin.Context, pool *balancer.AccountPool, store *requestdb.Store, job videoJob, update func(status string, result *videoResult)) {
-	startBackgroundJob(c, store, job.id, "videos", job.model, 1, 0, func(ctx context.Context, _ *gin.Context) (func(), error) {
+func runVideoJob(c *gin.Context, pool *balancer.AccountPool, store *requestdb.Store, start *generationStart, job videoJob, update func(status string, result *videoResult)) {
+	startBackgroundJob(c, store, start, job.id, "videos", job.model, 1, 0, func(ctx context.Context, _ *gin.Context) (func(), error) {
 		update("in_progress", nil)
 		result := generateVideo(ctx, pool, store, job)
 		if result.err != nil {
@@ -326,7 +326,7 @@ func VideoCreateHandler(pool *balancer.AccountPool, store *requestdb.Store) gin.
 			writeOpenAIError(c, http.StatusBadRequest, "invalid_request", fmt.Sprintf("model %q does not generate videos; use %s", request.Model, defaultVideoModel(pool)))
 			return
 		}
-		if err := awaitModel(c, pool, request.Model); err != nil {
+		if err := checkModelAvailability(c, pool, request.Model); err != nil {
 			writeOpenAIError(c, upstreamStatus(err), openAIUpstreamCode(err), err.Error())
 			return
 		}
@@ -339,6 +339,11 @@ func VideoCreateHandler(pool *balancer.AccountPool, store *requestdb.Store) gin.
 
 // startOpenAIVideo 保存 queued 视频对象、在后台生成并返回该对象，remixedFrom 写入 remixed_from_video_id
 func startOpenAIVideo(c *gin.Context, pool *balancer.AccountPool, store *requestdb.Store, job videoJob, remixedFrom string) {
+	start, err := startGeneration(c.Request.Context(), pool, job.session, sessionContinue, job.model)
+	if err != nil {
+		writeOpenAIError(c, upstreamStatus(err), openAIUpstreamCode(err), err.Error())
+		return
+	}
 	job.id, job.protocol = randomID("video_", 32, true), "openai"
 	created := time.Now()
 	object := openAIVideoObject(job.id, job.model, "queued", created.Unix(), job.size, job.prompt)
@@ -348,7 +353,7 @@ func startOpenAIVideo(c *gin.Context, pool *balancer.AccountPool, store *request
 	saveVideoObject(store, job.id, "openai", created, "queued", object, "")
 	response := maps.Clone(object)
 	scope := c.Copy()
-	runVideoJob(c, pool, store, job, func(status string, result *videoResult) {
+	runVideoJob(c, pool, store, start, job, func(status string, result *videoResult) {
 		object["status"] = status
 		fileID := ""
 		switch status {
@@ -401,7 +406,7 @@ func continueOpenAIVideo(c *gin.Context, pool *balancer.AccountPool, store *requ
 		return
 	}
 	bindScope(c, pool, object.Model)
-	if err := awaitModel(c, pool, object.Model); err != nil {
+	if err := checkModelAvailability(c, pool, object.Model); err != nil {
 		writeOpenAIError(c, upstreamStatus(err), openAIUpstreamCode(err), err.Error())
 		return
 	}
@@ -587,7 +592,7 @@ func geminiVideoOperation(c *gin.Context, pool *balancer.AccountPool, store *req
 		writeGeminiError(c, http.StatusBadRequest, "INVALID_ARGUMENT", "instances must contain one instance with a prompt or an image")
 		return
 	}
-	if err := awaitModel(c, pool, model); err != nil {
+	if err := checkModelAvailability(c, pool, model); err != nil {
 		writeGeminiError(c, upstreamStatus(err), geminiUpstreamStatus(err), err.Error())
 		return
 	}
@@ -610,6 +615,11 @@ func geminiVideoOperation(c *gin.Context, pool *balancer.AccountPool, store *req
 		}
 	}
 	setUnsupportedParameters(c, unsupported)
+	start, err := startGeneration(c.Request.Context(), pool, "", sessionContinue, model)
+	if err != nil {
+		writeGeminiError(c, upstreamStatus(err), geminiUpstreamStatus(err), err.Error())
+		return
+	}
 	operationID := randomID("", 12, true)
 	name := "models/" + model + "/operations/" + operationID
 	created := time.Now()
@@ -617,7 +627,7 @@ func geminiVideoOperation(c *gin.Context, pool *balancer.AccountPool, store *req
 	saveVideoObject(store, operationID, "gemini", created, "queued", operation, "")
 	base := RequestBaseURL(c)
 	scope := c.Copy()
-	runVideoJob(c, pool, store, videoJob{id: operationID, protocol: "gemini", model: model, prompt: instance.Prompt, size: aspectRatio, files: files},
+	runVideoJob(c, pool, store, start, videoJob{id: operationID, protocol: "gemini", model: model, prompt: instance.Prompt, size: aspectRatio, files: files},
 		func(status string, result *videoResult) {
 			done := gin.H{"name": name, "done": true}
 			switch status {

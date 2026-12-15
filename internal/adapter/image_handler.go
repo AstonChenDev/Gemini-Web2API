@@ -153,7 +153,7 @@ func handleImageRequest(c *gin.Context, pool *balancer.AccountPool, request Imag
 		writeOpenAIError(c, http.StatusServiceUnavailable, "upstream_error", "No image model is available")
 		return
 	}
-	if err := awaitModel(c, pool, request.Model); err != nil {
+	if err := checkModelAvailability(c, pool, request.Model); err != nil {
 		writeOpenAIError(c, upstreamStatus(err), openAIUpstreamCode(err), err.Error())
 		return
 	}

@@ -42,6 +42,9 @@ func scopeOf(c *gin.Context) (requestScope, bool) {
 
 // upstreamStatus 返回上游错误对应的 HTTP 状态，账号上下文窗口不足按请求过长返回 400，出口 IP 暂时受限（1060）按客户端会自动重试的 503 返回
 func upstreamStatus(err error) int {
+	if errors.Is(err, balancer.ErrNoRequestSlot) {
+		return http.StatusServiceUnavailable
+	}
 	if errors.Is(err, context.Canceled) {
 		return logging.StatusClientClosed
 	}
@@ -65,6 +68,9 @@ func upstreamStatus(err error) int {
 
 // openAIUpstreamCode 返回上游错误的 OpenAI 错误码，上游按输入拦截为 invalid_prompt
 func openAIUpstreamCode(err error) string {
+	if errors.Is(err, balancer.ErrNoRequestSlot) {
+		return "insufficient_capacity"
+	}
 	if isAccountContextError(err) {
 		return "context_length_exceeded"
 	}
@@ -250,7 +256,7 @@ func retryMessage(message string, seconds int) string {
 	return message + " Please try again in " + strconv.Itoa(seconds) + "s."
 }
 
-// retryAfterSeconds 返回重试的请求会被排队受理的秒数，即请求模型最早结束冷却的时刻减去 modelRecoveryWindow，至少 1 秒；没有冷却中的账号时为 0
+// retryAfterSeconds 返回目标模型最早结束冷却所需的秒数，至少 1 秒；无需等待冷却时返回 0
 func retryAfterSeconds(c *gin.Context) int {
 	scope, ok := scopeOf(c)
 	if !ok {
@@ -260,12 +266,12 @@ func retryAfterSeconds(c *gin.Context) int {
 	if until.IsZero() {
 		return 0
 	}
-	return max(int(math.Ceil((time.Until(until) - modelRecoveryWindow).Seconds())), 1)
+	return max(int(math.Ceil(time.Until(until).Seconds())), 1)
 }
 
 // responsesErrorCode 返回 Responses 失败对象的错误码，限流、上下文超限与输入拦截按 OpenAI 错误码写出，其余为 server_error
 func responsesErrorCode(err error) string {
-	if code := openAIUpstreamCode(err); code == "rate_limit_exceeded" || code == "context_length_exceeded" || code == "invalid_prompt" {
+	if code := openAIUpstreamCode(err); code == "rate_limit_exceeded" || code == "context_length_exceeded" || code == "invalid_prompt" || code == "insufficient_capacity" {
 		return code
 	}
 	return "server_error"

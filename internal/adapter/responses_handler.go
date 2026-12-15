@@ -2,6 +2,7 @@ package adapter
 
 import (
 	"cmp"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -98,7 +99,7 @@ func ResponsesHandler(pool *balancer.AccountPool, store *requestdb.Store) gin.Ha
 			writeOpenAIError(c, http.StatusBadRequest, "invalid_request", err.Error())
 			return
 		}
-		if err := awaitModel(c, pool, request.Model); err != nil {
+		if err := checkModelAvailability(c, pool, request.Model); err != nil {
 			writeOpenAIError(c, upstreamStatus(err), openAIUpstreamCode(err), err.Error())
 			return
 		}
@@ -151,15 +152,22 @@ func ResponsesHandler(pool *balancer.AccountPool, store *requestdb.Store) gin.Ha
 		ctx := c.Request.Context()
 
 		if request.Stream {
-			setSSEHeaders(c)
 			if request.Background {
+				start, err := startGeneration(ctx, pool, sessionKey, policy, request.Model)
+				if err != nil {
+					writeOpenAIError(c, upstreamStatus(err), openAIUpstreamCode(err), err.Error())
+					return
+				}
+				defer start.close()
 				var done func()
 				ctx, done = detachStream(c, responseID)
 				defer done()
+				ctx = context.WithValue(ctx, generationStartKey{}, start)
 				running := responseShell(responseID, publicModelID(pool, request.Model), created, "in_progress")
 				applyRequestFields(running, request)
 				saveResponse(ctx, store, request, responseID, created, running)
 			}
+			setSSEHeaders(c)
 			stream, stop := startStreamWriter(c, openAIKeepalive, !request.Background)
 			defer stop()
 			writer := responseSequenceWriter{writer: c.Writer}

@@ -285,7 +285,7 @@ func ResponsesCompactHandler(pool *balancer.AccountPool, store *requestdb.Store)
 			writeOpenAIError(c, http.StatusBadRequest, "invalid_request", "model is required")
 			return
 		}
-		if err := awaitModel(c, pool, request.Model); err != nil {
+		if err := checkModelAvailability(c, pool, request.Model); err != nil {
 			writeOpenAIError(c, upstreamStatus(err), openAIUpstreamCode(err), err.Error())
 			return
 		}

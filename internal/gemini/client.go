@@ -57,8 +57,6 @@ type Client struct {
 	// concurrency 是请求槽数量
 	concurrency int
 	busy        atomic.Int32
-	// releaseHook 在请求槽释放后调用，由账号池设置
-	releaseHook atomic.Pointer[func()]
 	usage       atomic.Pointer[UsageInfo]
 	// abuse 是最近一次初始化读取的账号异常状态
 	abuse atomic.Pointer[AbuseStatus]
@@ -150,23 +148,10 @@ func (c *Client) YieldRequest() (func(), bool) {
 	return func() { c.yieldSlot.Release(1) }, true
 }
 
-// SetReleaseHook 设置请求槽释放后调用的函数
-func (c *Client) SetReleaseHook(hook func()) {
-	c.releaseHook.Store(&hook)
-}
-
 // releaseRequest 释放一个请求槽
 func (c *Client) releaseRequest() {
 	c.requestSlot.Release(1)
 	c.busy.Add(-1)
-	c.notifyRelease()
-}
-
-// notifyRelease 调用账号池设置的请求槽释放函数
-func (c *Client) notifyRelease() {
-	if hook := c.releaseHook.Load(); hook != nil {
-		(*hook)()
-	}
 }
 
 // NewClient 创建固定 Cookie、代理和语言的账号客户端
