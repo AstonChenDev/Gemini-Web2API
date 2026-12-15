@@ -19,6 +19,7 @@ export interface UsageStats {
   requests: number
   succeeded: number
   failed: number
+  capacity_rejected?: number
   canceled: number
   rate_limited: number
   input_tokens: number
@@ -112,6 +113,7 @@ export interface UsageRecord {
   tool_calls: number
   error: string
   attempts: Attempt[]
+  capacity_rejected?: boolean
   has_body: boolean
 }
 

@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, Columns3, Download, Inbox } from 'lucide-react'
 import { memo, useEffect, useId, useMemo, useState } from 'react'
 
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { SearchInput } from '@/components/ui/search-input'
@@ -176,7 +177,13 @@ const RecordsGrid = memo(function RecordsGrid({
           {items.map((record) => (
             <tr
               key={record.id}
-              className={record.state === 'failed' ? 'bg-error-soft/40' : 'hover:bg-hover'}
+              className={
+                record.capacity_rejected
+                  ? 'bg-warning-soft/40'
+                  : record.state === 'failed'
+                    ? 'bg-error-soft/40'
+                    : 'hover:bg-hover'
+              }
             >
               <Td className="whitespace-nowrap">
                 <button
@@ -192,7 +199,11 @@ const RecordsGrid = memo(function RecordsGrid({
               </Td>
               <Td className="whitespace-nowrap">
                 <span className="flex items-center gap-2">
-                  <RequestStateBadge state={record.state} />
+                  {record.capacity_rejected ? (
+                    <Badge tone="warning">{m.capacityRejected}</Badge>
+                  ) : (
+                    <RequestStateBadge state={record.state} />
+                  )}
                   <span className="text-foreground-muted tabular-nums">{record.status}</span>
                 </span>
               </Td>

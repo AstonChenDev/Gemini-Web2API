@@ -62,7 +62,7 @@ const rollupColumns = `
  api_key TEXT NOT NULL, state TEXT NOT NULL, status INTEGER NOT NULL, requests INTEGER NOT NULL,
  input_tokens INTEGER NOT NULL, reasoning_tokens INTEGER NOT NULL, reply_tokens INTEGER NOT NULL, total_tokens INTEGER NOT NULL,
  duration_ms INTEGER NOT NULL, first_event_ms INTEGER NOT NULL, first_events INTEGER NOT NULL, queue_ms INTEGER NOT NULL,
- duration_hist BLOB NOT NULL, first_event_hist BLOB NOT NULL, last_time INTEGER NOT NULL,
+ duration_hist BLOB NOT NULL, first_event_hist BLOB NOT NULL, last_time INTEGER NOT NULL, capacity_rejected INTEGER NOT NULL,
  PRIMARY KEY (start, model, account, protocol, api_key, state, status)`
 
 // rollupTables 是可由 requests 重建的汇总表
@@ -429,22 +429,21 @@ func (store *Store) write(batch []write) (err error) {
 				return err
 			}
 			usage := usageOf(info)
-			result, err := tx.Exec(`INSERT OR IGNORE INTO requests (id,time,protocol,path,model,provider_model,response_id,account,status,state,duration_ms,first_event_ms,queue_ms,input_tokens,reasoning_tokens,reply_tokens,total_tokens,tool_calls,error,attempts,thinking,api_key,failure_source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			var capacityRejected int64
+			insertErr := tx.QueryRow(`INSERT OR IGNORE INTO requests (id,time,protocol,path,model,provider_model,response_id,account,status,state,duration_ms,first_event_ms,queue_ms,input_tokens,reasoning_tokens,reply_tokens,total_tokens,tool_calls,error,attempts,thinking,api_key,failure_source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING `+capacityRejectionSQL,
 				info.ID, finishedAt(info).UnixMilli(), info.Protocol, info.Path, info.Model, info.ProviderModel, info.ResponseID,
 				info.Account, info.Status, info.State, info.DurationMS, info.FirstEventMS, info.QueueMS,
-				usage.InputTokens, usage.ReasoningTokens, usage.ReplyTokens, usage.TotalTokens, info.ToolCalls, info.Error, string(encoded), info.Thinking, info.APIKey, info.FailureSource)
-			if err != nil {
-				return err
+				usage.InputTokens, usage.ReasoningTokens, usage.ReplyTokens, usage.TotalTokens, info.ToolCalls, info.Error, string(encoded), info.Thinking, info.APIKey, info.FailureSource, capacityErrorArg).Scan(&capacityRejected)
+			if insertErr != nil && !errors.Is(insertErr, sql.ErrNoRows) {
+				return insertErr
 			}
 			if info.APIKey != "" && info.APIKeyMask != "" {
 				if _, err := tx.Exec(`INSERT OR REPLACE INTO api_keys (id, mask) VALUES (?, ?)`, info.APIKey, info.APIKeyMask); err != nil {
 					return err
 				}
 			}
-			if inserted, err := result.RowsAffected(); err != nil {
-				return err
-			} else if inserted == 1 {
-				value := rowEntry(info)
+			if insertErr == nil {
+				value := rowEntry(info, capacityRejected)
 				day, _ := localDay(value.time)
 				collect(hours, keyOf(floorDiv(value.time, hourMS)*hourMS, value), value)
 				collect(days, keyOf(day, value), value)
@@ -501,11 +500,11 @@ func mergeRollup(tx *sql.Tx, table string, key rollupKey, value *entry) error {
 	existing := &entry{}
 	var durations, firstEvents []byte
 	err := tx.QueryRow(`SELECT requests, input_tokens, reasoning_tokens, reply_tokens, total_tokens, duration_ms, first_event_ms,
- first_events, queue_ms, duration_hist, first_event_hist, last_time FROM `+table+`
+ first_events, queue_ms, duration_hist, first_event_hist, last_time, capacity_rejected FROM `+table+`
  WHERE start=? AND model=? AND account=? AND protocol=? AND api_key=? AND state=? AND status=?`,
 		key.start, key.model, key.account, key.protocol, key.apiKey, key.state, key.status).Scan(
 		&existing.requests, &existing.inputTokens, &existing.reasoningTokens, &existing.replyTokens, &existing.totalTokens,
-		&existing.durationMS, &existing.firstEventMS, &existing.firstEvents, &existing.queueMS, &durations, &firstEvents, &existing.lastTime)
+		&existing.durationMS, &existing.firstEventMS, &existing.firstEvents, &existing.queueMS, &durations, &firstEvents, &existing.lastTime, &existing.capacityRejected)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 	case err != nil:
@@ -519,11 +518,11 @@ func mergeRollup(tx *sql.Tx, table string, key rollupKey, value *entry) error {
 		}
 		value.combine(existing)
 	}
-	_, err = tx.Exec(`INSERT OR REPLACE INTO `+table+` VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	_, err = tx.Exec(`INSERT OR REPLACE INTO `+table+` VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		key.start, key.model, key.account, key.protocol, key.apiKey, key.state, key.status, value.requests,
 		value.inputTokens, value.reasoningTokens, value.replyTokens, value.totalTokens,
 		value.durationMS, value.firstEventMS, value.firstEvents, value.queueMS,
-		value.duration.encode(), value.firstEvent.encode(), value.lastTime)
+		value.duration.encode(), value.firstEvent.encode(), value.lastTime, value.capacityRejected)
 	return err
 }
 
@@ -555,7 +554,7 @@ func (store *Store) rebuildRollups(tables []string) (err error) {
 	}
 	hours, days := map[rollupKey]*entry{}, map[rollupKey]*entry{}
 	rows, err := store.reads.Query(`SELECT time, model, account, protocol, api_key, state, status,
- duration_ms, first_event_ms, queue_ms, input_tokens, reasoning_tokens, reply_tokens, total_tokens FROM requests`)
+ duration_ms, first_event_ms, queue_ms, input_tokens, reasoning_tokens, reply_tokens, total_tokens, `+capacityRejectionSQL+` FROM requests`, capacityErrorArg)
 	if err != nil {
 		return err
 	}
@@ -564,7 +563,7 @@ func (store *Store) rebuildRollups(tables []string) (err error) {
 	for rows.Next() {
 		if err := rows.Scan(&value.time, &value.model, &value.account, &value.protocol, &value.apiKey, &value.state, &value.status,
 			&value.durationMS, &value.firstEventMS, &value.queueMS, &value.inputTokens, &value.reasoningTokens, &value.replyTokens,
-			&value.totalTokens); err != nil {
+			&value.totalTokens, &value.capacityRejected); err != nil {
 			return errors.Join(err, rows.Close())
 		}
 		value.lastTime = value.time

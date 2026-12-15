@@ -149,9 +149,15 @@ export function localInput(date: Date) {
   return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
-// successRate 返回成功数除以排除客户端取消后的请求数，没有可计的请求时为 null
-export function successRate(stats: UsageStats): number | null {
-  const counted = stats.requests - stats.canceled
+// successRate 返回成功数除以计入的请求数。始终排除取消，默认排除容量拒绝。
+export function successRate(
+  stats: Pick<UsageStats, 'requests' | 'succeeded' | 'canceled' | 'capacity_rejected'>,
+  includeCapacityRejections = false,
+): number | null {
+  const counted =
+    stats.requests -
+    stats.canceled -
+    (includeCapacityRejections ? 0 : (stats.capacity_rejected ?? 0))
   return counted > 0 ? stats.succeeded / counted : null
 }
 

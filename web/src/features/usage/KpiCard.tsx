@@ -15,6 +15,8 @@ export interface Kpi {
   label: string
   icon: LucideIcon
   value: string
+  valueLabel?: string
+  comparison?: { label: string; value: string; tone: string }
   help: string
   details: { label: string; value: string; tone?: string }[]
   delta?: KpiDelta | undefined
@@ -82,13 +84,26 @@ export function KpiCard({ kpi }: { kpi: Kpi }) {
         )}
       </div>
       <div className="flex min-w-0 flex-1 flex-col px-5 pt-3 pb-4">
-        <p
-          className={
-            'text-2xl font-semibold break-words tabular-nums ' + (kpi.tone ?? 'text-foreground')
-          }
-        >
-          {kpi.value}
-        </p>
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+          <div className="min-w-0">
+            {kpi.valueLabel && <p className="text-xs text-foreground-muted">{kpi.valueLabel}</p>}
+            <p
+              className={
+                'text-2xl font-semibold break-words tabular-nums ' + (kpi.tone ?? 'text-foreground')
+              }
+            >
+              {kpi.value}
+            </p>
+          </div>
+          {kpi.comparison && (
+            <div className="min-w-0">
+              <p className="text-xs text-foreground-muted">{kpi.comparison.label}</p>
+              <p className={'text-2xl font-semibold tabular-nums ' + kpi.comparison.tone}>
+                {kpi.comparison.value}
+              </p>
+            </div>
+          )}
+        </div>
         <p className="mt-1 text-xs break-words text-foreground-muted">
           {kpi.details.map((detail, index) => (
             <span key={detail.label}>

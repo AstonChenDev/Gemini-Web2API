@@ -165,6 +165,9 @@ func InteractionsHandler(pool *balancer.AccountPool, store *requestdb.Store) gin
 			return
 		}
 		if err := checkModelAvailability(c, pool, model); err != nil {
+			if request.Background && !request.Stream {
+				recordCapacityRejection(c, err, "interactions", model, len(input), len(request.Tools))
+			}
 			writeGeminiError(c, upstreamStatus(err), geminiUpstreamStatus(err), err.Error())
 			return
 		}

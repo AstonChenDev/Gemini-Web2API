@@ -49,6 +49,7 @@ func TestBusyGenerationReturnsHTTP503(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	router := gin.New()
+	router.Use(RequestMiddleware(store))
 	router.POST("/v1/chat/completions", ChatCompletionHandler(pool))
 	router.POST("/v1/messages", ClaudeMessagesHandler(pool))
 	router.POST("/v1/responses", ResponsesHandler(pool, store))
@@ -108,6 +109,18 @@ func TestBusyGenerationReturnsHTTP503(t *testing.T) {
 			t.Fatalf("Retry-After = %q, want the remaining cooldown", res.Header().Get("Retry-After"))
 		}
 	})
+
+	now := time.Now()
+	report, err := store.Usage(t.Context(), requestdb.UsageQuery{
+		From: now.Add(-time.Minute), To: now.Add(time.Minute), Bucket: time.Minute, Location: time.Local,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := int64(len(cases) + 1)
+	if report.Totals.Requests != want || report.Totals.CapacityRejected != want || report.Totals.Failed != 0 {
+		t.Fatalf("saturation statistics = %+v, want %d capacity rejections and no ordinary failures", report.Totals, want)
+	}
 }
 
 func TestGenerationUsesReservedSlotAndReleasesIt(t *testing.T) {

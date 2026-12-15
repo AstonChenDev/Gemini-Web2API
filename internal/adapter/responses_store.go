@@ -237,6 +237,7 @@ func saveResponse(ctx context.Context, store *requestdb.Store, request Responses
 func startBackgroundResponse(c *gin.Context, pool *balancer.AccountPool, store *requestdb.Store, request ResponsesRequest, run responsesRun) {
 	start, err := startGeneration(c.Request.Context(), pool, run.sessionKey, run.policy, request.Model)
 	if err != nil {
+		recordCapacityRejection(c, err, "responses", request.Model, responsesInputCount(request.Input), len(request.Tools))
 		writeOpenAIError(c, upstreamStatus(err), openAIUpstreamCode(err), err.Error())
 		return
 	}

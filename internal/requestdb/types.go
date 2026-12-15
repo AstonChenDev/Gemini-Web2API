@@ -53,6 +53,8 @@ type UsageStats struct {
 	FirstEvent      UsageLatency `json:"first_event"`
 	QueueAvgMS      float64      `json:"queue_avg_ms"`
 	LastAt          *time.Time   `json:"last_at,omitempty"`
+
+	CapacityRejected int64 `json:"capacity_rejected"`
 }
 
 // UsageBucket 保存一个时间分桶的汇总、等价 Gemini API 美元费用与有单价的请求数
@@ -177,6 +179,8 @@ type UsageRecord struct {
 	FailureSource   string            `json:"failure_source,omitempty"`
 	Attempts        []logging.Attempt `json:"attempts"`
 	HasBody         bool              `json:"has_body"`
+
+	CapacityRejected bool `json:"capacity_rejected,omitempty"`
 }
 
 // UsageRecordPage 是按完成时间倒序的一页请求记录，NextCursor 为空表示没有更早的记录

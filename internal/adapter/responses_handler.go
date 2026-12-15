@@ -100,6 +100,9 @@ func ResponsesHandler(pool *balancer.AccountPool, store *requestdb.Store) gin.Ha
 			return
 		}
 		if err := checkModelAvailability(c, pool, request.Model); err != nil {
+			if request.Background && !request.Stream {
+				recordCapacityRejection(c, err, "responses", request.Model, responsesInputCount(request.Input), len(request.Tools))
+			}
 			writeOpenAIError(c, upstreamStatus(err), openAIUpstreamCode(err), err.Error())
 			return
 		}

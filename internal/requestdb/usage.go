@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Mag1cFall/Gemini-Web2API/internal/balancer"
 	"github.com/Mag1cFall/Gemini-Web2API/internal/logging"
 	"github.com/Mag1cFall/Gemini-Web2API/internal/pricing"
 )
@@ -21,6 +22,12 @@ const stackLimit = 8
 
 // recentWindow 是当前吞吐的统计窗口
 const recentWindow = 5 * time.Minute
+
+// capacityRejectionSQL 只识别选中账号或尝试上游之前由本服务发出的容量错误，保留原始记录的 HTTP 状态。
+const capacityRejectionSQL = `CASE WHEN status = 503 AND state = 'failed' AND account = ''
+ AND attempts = '[]' AND substr(error, 1, length(:capacity_error)) = :capacity_error THEN 1 ELSE 0 END`
+
+var capacityErrorArg = sql.Named("capacity_error", balancer.ErrNoRequestSlot.Error())
 
 // entry 是参与汇总的一条原始记录或一组同键汇总
 type entry struct {
@@ -43,14 +50,16 @@ type entry struct {
 	duration        counts
 	firstEvent      counts
 	lastTime        int64
+
+	capacityRejected int64
 }
 
 // rowEntry 把一条已结束请求转换为汇总条目
-func rowEntry(info *logging.RequestInfo) *entry {
+func rowEntry(info *logging.RequestInfo, capacityRejected int64) *entry {
 	at, usage := finishedAt(info).UnixMilli(), usageOf(info)
 	value := &entry{
 		time: at, model: info.Model, account: info.Account, protocol: info.Protocol, apiKey: info.APIKey, state: info.State, status: info.Status,
-		requests: 1, inputTokens: int64(usage.InputTokens), reasoningTokens: int64(usage.ReasoningTokens),
+		requests: 1, capacityRejected: capacityRejected, inputTokens: int64(usage.InputTokens), reasoningTokens: int64(usage.ReasoningTokens),
 		replyTokens: int64(usage.ReplyTokens), totalTokens: int64(usage.TotalTokens), durationMS: info.DurationMS,
 		queueMS: info.QueueMS, duration: single(info.DurationMS), lastTime: at,
 	}
@@ -70,6 +79,7 @@ func (value *entry) clone() *entry {
 // combine 把同一汇总键的另一条目累加到当前条目
 func (value *entry) combine(other *entry) {
 	value.requests += other.requests
+	value.capacityRejected += other.capacityRejected
 	value.inputTokens += other.inputTokens
 	value.reasoningTokens += other.reasoningTokens
 	value.replyTokens += other.replyTokens
@@ -120,6 +130,8 @@ type aggregate struct {
 	duration        dense
 	firstEvent      dense
 	lastTime        int64
+
+	capacityRejected int64
 }
 
 // add 累计一个条目
@@ -127,7 +139,8 @@ func (total *aggregate) add(value *entry) {
 	total.requests += value.requests
 	switch value.state {
 	case logging.StateFailed:
-		total.failed += value.requests
+		total.failed += value.requests - value.capacityRejected
+		total.capacityRejected += value.capacityRejected
 	case logging.StateCancelled:
 		total.canceled += value.requests
 	default:
@@ -152,7 +165,7 @@ func (total *aggregate) add(value *entry) {
 // stats 生成公开的汇总结构
 func (total *aggregate) stats() UsageStats {
 	stats := UsageStats{
-		Requests: total.requests, Succeeded: total.succeeded, Failed: total.failed, Canceled: total.canceled,
+		Requests: total.requests, Succeeded: total.succeeded, Failed: total.failed, CapacityRejected: total.capacityRejected, Canceled: total.canceled,
 		RateLimited: total.rateLimited, InputTokens: total.inputTokens, ReasoningTokens: total.reasoningTokens,
 		ReplyTokens: total.replyTokens, TotalTokens: total.totalTokens,
 	}
@@ -309,7 +322,7 @@ func (store *Store) scan(ctx context.Context, part segment, filters UsageFilters
 	if part.source != fromRequests {
 		rows, err := store.reads.QueryContext(ctx, `SELECT start, model, account, protocol, api_key, state, status, requests,
  input_tokens, reasoning_tokens, reply_tokens, total_tokens, duration_ms, first_event_ms, first_events, queue_ms,
- duration_hist, first_event_hist, last_time FROM `+table+` WHERE `+column+` >= ? AND `+column+` < ?`+clause, args...)
+ duration_hist, first_event_hist, last_time, capacity_rejected FROM `+table+` WHERE `+column+` >= ? AND `+column+` < ?`+clause, args...)
 		if err != nil {
 			return err
 		}
@@ -318,7 +331,7 @@ func (store *Store) scan(ctx context.Context, part segment, filters UsageFilters
 			if err := rows.Scan(&value.time, &value.model, &value.account, &value.protocol, &value.apiKey, &value.state,
 				&value.status, &value.requests, &value.inputTokens, &value.reasoningTokens, &value.replyTokens, &value.totalTokens,
 				&value.durationMS, &value.firstEventMS, &value.firstEvents, &value.queueMS, &durations, &firstEvents,
-				&value.lastTime); err != nil {
+				&value.lastTime, &value.capacityRejected); err != nil {
 				return errors.Join(err, rows.Close())
 			}
 			if value.duration, err = decodeCounts(durations); err != nil {
@@ -332,8 +345,8 @@ func (store *Store) scan(ctx context.Context, part segment, filters UsageFilters
 		return errors.Join(rows.Err(), rows.Close())
 	}
 	rows, err := store.reads.QueryContext(ctx, `SELECT time, model, account, protocol, api_key, state, status,
- duration_ms, first_event_ms, queue_ms, input_tokens, reasoning_tokens, reply_tokens, total_tokens
- FROM requests WHERE time >= ? AND time < ?`+clause, args...)
+ duration_ms, first_event_ms, queue_ms, input_tokens, reasoning_tokens, reply_tokens, total_tokens, `+capacityRejectionSQL+`
+ FROM requests WHERE time >= ? AND time < ?`+clause, append([]any{capacityErrorArg}, args...)...)
 	if err != nil {
 		return err
 	}
@@ -342,7 +355,7 @@ func (store *Store) scan(ctx context.Context, part segment, filters UsageFilters
 	for rows.Next() {
 		if err := rows.Scan(&value.time, &value.model, &value.account, &value.protocol, &value.apiKey, &value.state, &value.status,
 			&value.durationMS, &value.firstEventMS, &value.queueMS, &value.inputTokens, &value.reasoningTokens, &value.replyTokens,
-			&value.totalTokens); err != nil {
+			&value.totalTokens, &value.capacityRejected); err != nil {
 			return errors.Join(err, rows.Close())
 		}
 		value.lastTime = value.time

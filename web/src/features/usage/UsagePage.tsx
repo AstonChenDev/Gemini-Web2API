@@ -174,6 +174,7 @@ function buildKpis(report: UsageReport, m: (typeof usageMessages)['zh-CN'], f: U
     buckets.map(pick).filter((value): value is number => value !== null)
   const rate = successRate(totals)
   const previousRate = successRate(previous)
+  const rateWithCapacity = successRate(totals, true)
   const otherErrors = totals.failed - totals.rate_limited
   const output = totals.reasoning_tokens + totals.reply_tokens
   return [
@@ -188,6 +189,11 @@ function buildKpis(report: UsageReport, m: (typeof usageMessages)['zh-CN'], f: U
           value: f.integer(totals.failed),
           ...(totals.failed > 0 ? { tone: 'text-error-text' } : {}),
         },
+        {
+          label: m.capacityRejected,
+          value: f.integer(totals.capacity_rejected ?? 0),
+          ...(totals.capacity_rejected ? { tone: 'text-warning-text' } : {}),
+        },
         { label: m.canceled, value: f.integer(totals.canceled) },
       ],
       delta: delta(relativeChange(totals.requests, previous.requests), f.percent, 'none'),
@@ -198,6 +204,12 @@ function buildKpis(report: UsageReport, m: (typeof usageMessages)['zh-CN'], f: U
       label: m.successRate,
       icon: CircleCheck,
       value: f.percent(rate),
+      valueLabel: m.successRateWithoutCapacity,
+      comparison: {
+        label: m.successRateWithCapacity,
+        value: f.percent(rateWithCapacity),
+        tone: rateTone(rateWithCapacity),
+      },
       help: m.successRateHelp,
       details: [
         {

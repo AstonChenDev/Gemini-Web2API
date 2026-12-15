@@ -33,6 +33,7 @@ const colors = {
   warning: '#f58600',
   error: '#f04438',
   violet: '#8e6cf0',
+  capacity: '#22b8cf',
 }
 
 // ChartCard 是一张图表卡片：标题、说明、右侧控件与图
@@ -116,21 +117,30 @@ export function UsageCharts({
       values: buckets.map((item) => item.failed - item.rate_limited),
     },
     {
+      name: m.capacityRejected,
+      color: colors.capacity,
+      kind: 'bar',
+      values: buckets.map((item) => item.capacity_rejected ?? 0),
+    },
+    {
       name: m.canceled,
       color: otherColor,
       kind: 'bar',
       values: buckets.map((item) => item.canceled),
     },
-    {
-      name: m.successRate,
-      color: colors.primary,
+    ...[
+      { label: m.successRateWithCapacity, color: colors.primary, includeCapacity: true },
+      { label: m.successRateWithoutCapacity, color: colors.violet, includeCapacity: false },
+    ].map((series): ChartSeries => ({
+      name: `${m.successRate} · ${series.label}`,
+      color: series.color,
       kind: 'line',
       right: true,
       values: buckets.map((item) => {
-        const rate = successRate(item)
+        const rate = successRate(item, series.includeCapacity)
         return rate === null ? null : Math.round(rate * 1000) / 10
       }),
-    },
+    })),
   ]
   const positive = (value: number) => (value > 0 ? Math.round(value) : null)
   const latency: ChartSeries[] = [

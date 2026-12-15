@@ -40,6 +40,17 @@ func scopeOf(c *gin.Context) (requestScope, bool) {
 	return scope, ok && scope.pool != nil
 }
 
+// recordCapacityRejection 为尚未启动跟踪的后台入口补记容量拒绝，已进入生成流程的请求继续使用原有跟踪。
+func recordCapacityRejection(c *gin.Context, err error, protocol string, model string, inputs int, tools int) {
+	if !errors.Is(err, balancer.ErrNoRequestSlot) {
+		return
+	}
+	trace := logging.FromContext(c.Request.Context())
+	if !trace.Begun() {
+		trace.Begin(protocol, model, false, inputs, tools)
+	}
+}
+
 // upstreamStatus 返回上游错误对应的 HTTP 状态，账号上下文窗口不足按请求过长返回 400，出口 IP 暂时受限（1060）按客户端会自动重试的 503 返回
 func upstreamStatus(err error) int {
 	if errors.Is(err, balancer.ErrNoRequestSlot) {

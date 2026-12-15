@@ -327,6 +327,7 @@ func VideoCreateHandler(pool *balancer.AccountPool, store *requestdb.Store) gin.
 			return
 		}
 		if err := checkModelAvailability(c, pool, request.Model); err != nil {
+			recordCapacityRejection(c, err, "videos", request.Model, 1, 0)
 			writeOpenAIError(c, upstreamStatus(err), openAIUpstreamCode(err), err.Error())
 			return
 		}
@@ -341,6 +342,7 @@ func VideoCreateHandler(pool *balancer.AccountPool, store *requestdb.Store) gin.
 func startOpenAIVideo(c *gin.Context, pool *balancer.AccountPool, store *requestdb.Store, job videoJob, remixedFrom string) {
 	start, err := startGeneration(c.Request.Context(), pool, job.session, sessionContinue, job.model)
 	if err != nil {
+		recordCapacityRejection(c, err, "videos", job.model, 1, 0)
 		writeOpenAIError(c, upstreamStatus(err), openAIUpstreamCode(err), err.Error())
 		return
 	}
@@ -407,6 +409,7 @@ func continueOpenAIVideo(c *gin.Context, pool *balancer.AccountPool, store *requ
 	}
 	bindScope(c, pool, object.Model)
 	if err := checkModelAvailability(c, pool, object.Model); err != nil {
+		recordCapacityRejection(c, err, "videos", object.Model, 1, 0)
 		writeOpenAIError(c, upstreamStatus(err), openAIUpstreamCode(err), err.Error())
 		return
 	}
@@ -593,6 +596,7 @@ func geminiVideoOperation(c *gin.Context, pool *balancer.AccountPool, store *req
 		return
 	}
 	if err := checkModelAvailability(c, pool, model); err != nil {
+		recordCapacityRejection(c, err, "videos", model, 1, 0)
 		writeGeminiError(c, upstreamStatus(err), geminiUpstreamStatus(err), err.Error())
 		return
 	}
@@ -617,6 +621,7 @@ func geminiVideoOperation(c *gin.Context, pool *balancer.AccountPool, store *req
 	setUnsupportedParameters(c, unsupported)
 	start, err := startGeneration(c.Request.Context(), pool, "", sessionContinue, model)
 	if err != nil {
+		recordCapacityRejection(c, err, "videos", model, 1, 0)
 		writeGeminiError(c, upstreamStatus(err), geminiUpstreamStatus(err), err.Error())
 		return
 	}

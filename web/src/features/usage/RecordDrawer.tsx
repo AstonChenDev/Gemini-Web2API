@@ -1,3 +1,4 @@
+import { Badge } from '@/components/ui/badge'
 import { ClampText } from '@/components/ui/clamp'
 import { CopyButton } from '@/components/ui/copy-button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -60,7 +61,11 @@ export function RecordDrawer({
         closeLabel={m.close}
         title={
           <span className="flex flex-wrap items-center gap-2">
-            <RequestStateBadge state={record.state} />
+            {record.capacity_rejected ? (
+              <Badge tone="warning">{m.capacityRejected}</Badge>
+            ) : (
+              <RequestStateBadge state={record.state} />
+            )}
             {m.detailTitle}
           </span>
         }

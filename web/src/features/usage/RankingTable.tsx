@@ -78,7 +78,7 @@ export function RankingTable({
   const columns: { key: SortKey; label: string }[] = [
     { key: 'key', label: f.dimensionLabels[tab] },
     { key: 'requests', label: m.requests },
-    { key: 'rate', label: m.successRate },
+    { key: 'rate', label: `${m.successRate} · ${m.successRateWithoutCapacity}` },
     { key: 'tokens', label: m.tokens },
     { key: 'p50', label: `${m.duration} P50` },
     { key: 'p95', label: `${m.duration} P95` },

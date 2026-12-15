@@ -338,6 +338,7 @@ func interactionCitations(object gin.H) []gemini.Citation {
 func startBackgroundInteraction(c *gin.Context, pool *balancer.AccountPool, store *requestdb.Store, run interactionRun) {
 	start, err := startGeneration(c.Request.Context(), pool, run.sessionKey, run.policy, run.model)
 	if err != nil {
+		recordCapacityRejection(c, err, "interactions", run.model, len(run.input), len(run.request.Tools))
 		writeGeminiError(c, upstreamStatus(err), geminiUpstreamStatus(err), err.Error())
 		return
 	}
