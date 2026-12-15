@@ -9,6 +9,7 @@ function baseConfig(patch: Partial<ServiceConfig> = {}): ServiceConfig {
     proxy: '',
     save_history: false,
     neon_compat: false,
+    carbon_compat: false,
     continue_session: false,
     nonstream_keepalive: false,
     fake_stream: false,

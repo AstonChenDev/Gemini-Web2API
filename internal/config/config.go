@@ -24,7 +24,7 @@ const PredefinedGemsSelector = "predefined-gems"
 var Defaults = map[string]string{
 	"LISTEN_ADDR": "127.0.0.1:8007", "OPEN_UI": "", "GEMINI_AUTH_STATES": "auth", "PROXY_API_KEY": "", "PROXY": "",
 	"ACCOUNT_COOLDOWN": "2m", "SESSION_TTL": "30m", "INIT_TIMEOUT": "20s", "MODEL_MAPPING": "", "HIDDEN_MODELS": "gemini-canvas,gemini-guided-learning," + PredefinedGemsSelector,
-	"GEMINI_SAVE_HISTORY": "false", "GEMINI_NEON_COMPAT": "false", "GEMINI_CONTINUE_SESSION": "false",
+	"GEMINI_SAVE_HISTORY": "false", "GEMINI_NEON_COMPAT": "false", "GEMINI_CARBON_COMPAT": "false", "GEMINI_CONTINUE_SESSION": "false",
 	"LOG_LEVEL": "info", "LOG_FORMAT": "text", "REQUEST_BODY_LOG": "false", "LOG_FILE": "true", "LOG_MAX_TOTAL_MB": "500",
 	"PER_ACCOUNT_CONCURRENCY": "1", "ROUTING_STRATEGY": "round-robin", "ADMIN_AUTH_ENABLED": "false", "ADMIN_USERNAME": "admin",
 	"ADMIN_PASSWORD": "", "API_KEY_ACCOUNTS": "", "FIRST_EVENT_HEDGE": "off", "FIRST_EVENT_HEDGE_MODELS": "gemini-4-carbon", "FIRST_EVENT_TIMEOUT": "off",
@@ -56,6 +56,8 @@ type Config struct {
 	SaveHistory  bool
 	// NeonCompat 为新建的低思考强度 Neon 对话启用兼容模式
 	NeonCompat bool
+	// CarbonCompat 为新建的低思考强度 Carbon 对话启用兼容模式
+	CarbonCompat bool
 	// ContinueSession 为真时后续请求续接已登记的网页会话，为假时每个请求新建网页会话
 	ContinueSession bool
 	// NonstreamKeepalive 为真时非流式请求等待结果期间每 10 秒写出一个换行
@@ -158,7 +160,8 @@ func Load() Config {
 	cfg.MaxQuotaSwitches = value("MAX_QUOTA_SWITCHES")
 	cfg.AccountSwitchInterval = value("ACCOUNT_SWITCH_INTERVAL")
 	for key, target := range map[string]*bool{
-		"GEMINI_SAVE_HISTORY": &cfg.SaveHistory, "GEMINI_NEON_COMPAT": &cfg.NeonCompat, "GEMINI_CONTINUE_SESSION": &cfg.ContinueSession, "REQUEST_BODY_LOG": &cfg.RequestBodyLog,
+		"GEMINI_SAVE_HISTORY": &cfg.SaveHistory, "GEMINI_NEON_COMPAT": &cfg.NeonCompat, "GEMINI_CARBON_COMPAT": &cfg.CarbonCompat,
+		"GEMINI_CONTINUE_SESSION": &cfg.ContinueSession, "REQUEST_BODY_LOG": &cfg.RequestBodyLog,
 		"ADMIN_AUTH_ENABLED": &cfg.AdminAuthEnabled, "LOG_FILE": &cfg.LogFile,
 		"NONSTREAM_KEEPALIVE": &cfg.NonstreamKeepalive, "FAKE_STREAM": &cfg.FakeStream,
 	} {
@@ -312,7 +315,7 @@ func Validate(key string, value string) (string, error) {
 			}
 			return strconv.FormatBool(parsed), nil
 		}
-	case "GEMINI_SAVE_HISTORY", "GEMINI_NEON_COMPAT", "GEMINI_CONTINUE_SESSION", "REQUEST_BODY_LOG", "ADMIN_AUTH_ENABLED", "LOG_FILE", "NONSTREAM_KEEPALIVE", "FAKE_STREAM":
+	case "GEMINI_SAVE_HISTORY", "GEMINI_NEON_COMPAT", "GEMINI_CARBON_COMPAT", "GEMINI_CONTINUE_SESSION", "REQUEST_BODY_LOG", "ADMIN_AUTH_ENABLED", "LOG_FILE", "NONSTREAM_KEEPALIVE", "FAKE_STREAM":
 		if _, err := strconv.ParseBool(value); err != nil {
 			return "", errors.New("必须是 true 或 false")
 		}

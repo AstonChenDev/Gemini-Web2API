@@ -1000,8 +1000,11 @@ sec-fetch-dest, sec-fetch-storage-access, referer, accept-encoding, accept-langu
 
 会话的选择与续接：
 
-- **Temporary Chat 与普通会话**：`GEMINI_SAVE_HISTORY=false` 时使用 Temporary Chat。登录账号带客户端工具定义、启用 Neon 兼容模式并命中下述条件或使用 Task、Deep Research、视频、音乐与 GIF 模型的请求使用普通会话，续接这些普通会话的请求即使不带工具定义或换用普通模型也使用普通会话；这些普通会话不写入账本库的会话表，生成结束后从账号历史删除，见 [Task](#task) 的“不保存历史时的清理”
-- **Neon 兼容模式**沿用 WebChannel 和账号动态模型目录。`GEMINI_NEON_COMPAT=true` 时，已登录账号解析到 `gemini-4-neon`（mode 3）且有相同 hash、mode、变体的 Task 目录项，才对普通低档新对话写入 `inner[49]=40`。此时模型头第 7 槽为 0，第 45 槽留空，提供 Personal Intelligence 的账号写入 `inner[67]=0`。不设置显式 Task 的 `inner[83]`，不触发其首次使用确认。仍校验实际模型与失败回复。中高档、已有会话、分支、客户端工具、Gem 和显式功能请求不变。
+- **Temporary Chat 与普通会话**：`GEMINI_SAVE_HISTORY=false` 时使用 Temporary Chat。登录账号带客户端工具定义、符合下述 Neon 或 Carbon 兼容条件或使用 Task、Deep Research、视频、音乐与 GIF 模型的请求使用普通会话，续接这些普通会话的请求即使不带工具定义或换用普通模型也使用普通会话；这些普通会话不写入账本库的会话表，生成结束后从账号历史删除，见 [Task](#task) 的“不保存历史时的清理”
+- **Neon 与 Carbon 兼容模式**沿用 WebChannel 和账号动态模型目录。两个开关默认关闭，独立生效。登录账号必须同时具备普通对话和 Task 目录项，两项的 hash、mode、变体必须一致，且都能使用低档。仅普通低档新对话生效。中高档、已有会话、分支、客户端工具、Gem 和显式功能请求不变。
+- 两种兼容模式都使用普通会话，模型头第 7 槽为 0，`inner[45]` 留空，有 Personal Intelligence 开关时写入 `inner[67]=0`。保留普通模型 ID 及原有模型校验，不执行显式 Task 的首次使用确认。上游返回 Hydrogen 时仍按模型不匹配处理，缺少模型标识时不放行正文。
+- `GEMINI_NEON_COMPAT=true` 时，`gemini-4-neon`（mode 3）写入 `inner[49]=40`，不设置 `inner[83]`。
+- `GEMINI_CARBON_COMPAT=true` 时，`gemini-4-carbon`（mode 8）使用 gemini-web2api-go 的 Carbon 参数。在基础载荷生成后将 `inner[6]` 设为 `[1]`，`inner[30]` 设为 `[]`，`inner[49]` 设为 `40`，`inner[68]` 设为 `2`，第 83、91、96、98 槽均设为 `1`。第 79 槽仍为 `8`。
 - **显式 session**：`GEMINI_CONTINUE_SESSION=true` 时，显式网页 session 保存三元组与续接令牌并固定到产生它的账号
 - **按历史续接的会话键**：`GEMINI_CONTINUE_SESSION=true` 时，不带 session 的 Chat、Anthropic Messages、Responses 与 Gemini `generateContent`、`streamGenerateContent` 请求以 system（Gemini 为 `systemInstruction`）、提示词中发送的函数定义（`tool_choice` 为 `none` 时不发送）、响应 JSON Schema 与最后一个 assistant 轮（Gemini 为 model 轮）及之前的消息计算会话键。该键由本服务上一轮回答登记且所属账号有空闲请求槽时续接该网页 session，只发送最后一个 assistant 轮之后的消息，续接失败时新建会话发送完整历史；其余无 session 请求相互独立
 - **登记的键**：在生成媒体下载内联后，按回答正文、渲染后的正文、带来源链接的正文、Gemini 结构化内容段（`inlineData`、`executableCode`、`codeExecutionResult`，含流式正文在前的顺序）与 Responses `image_generation_call` 回传形态各算一次并去重；工具调用参数按键排序，工具调用 ID、思考块与 `cache_control` 不参与
@@ -1348,7 +1351,7 @@ Task 写 featureMode `40` 与 `inner[83]=1`，没有 `inner[54]`、`inner[55]`�
 - **`MUAZcd`**：打开未读 Task 或点击 “Mark as read” 时发出，清除蓝点并写入 `goal[16]`
 - **定时任务**：`/scheduled` 汇总展示 Remy Schedule（槽 24 为 `1`）与旧版 Scheduled Action（槽 24 为 `2`）；删除会话只移除该会话关联的旧版 Scheduled Action，其他定时任务保持原样
 
-**不保存历史时的清理：** `GEMINI_SAVE_HISTORY=false` 时，登录账号的下列普通会话登记为待删除的临时会话：使用 Task、Deep Research、视频、音乐与 GIF 模型的会话（无论是否带客户端工具）、Neon 兼容会话、带客户端工具定义的会话，以及续接这些会话的轮次。上游已分配 `CID` 的尝试都会登记，包括模型元数据到达前取消或失败的尝试；这些会话不写入账本库的会话表。
+**不保存历史时的清理：** `GEMINI_SAVE_HISTORY=false` 时，登录账号的下列普通会话登记为待删除的临时会话：使用 Task、Deep Research、视频、音乐与 GIF 模型的会话（无论是否带客户端工具）、Neon 或 Carbon 兼容会话、带客户端工具定义的会话，以及续接这些会话的轮次。上游已分配 `CID` 的尝试都会登记，包括模型元数据到达前取消或失败的尝试；这些会话不写入账本库的会话表。
 
 1. **时机**：每分钟检查一次，会话没有未过期的续接键指向它且生成结束超过一分钟时删除；服务停止时删除全部待删除会话；管理端预热选中 Task 模型时在预热结束后立即删除
 2. **流程**：与官网侧栏删除一致，先发 `GzXR5e`（`["c_CID"]`），成功后发 `qWymEb`（`["c_CID",[1,null,0,1]]`）；`qWymEb` 返回非空任务列表时对每项 `taskId` 逐条发 `Q4Gw3c`（`[null,["TASK_ID"]]`），跳过占位 ID `agency-placeholder-task-id` 与重复项

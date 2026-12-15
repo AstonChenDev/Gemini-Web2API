@@ -908,7 +908,7 @@ func runGenerationWithClient(
 			continue
 		}
 		if !conversations.isTemporary(snapshot.CID) {
-			// Neon 兼容模式也会生成普通会话，以本次尝试实际使用的会话类型为准。
+			// Neon 和 Carbon 兼容模式也会生成普通会话，以本次尝试实际使用的会话类型为准。
 			// 没有收到 OnSession 回调时保留原有的工具与媒体清理判断。
 			saved := snapshot.Saved || len(bridge.Definitions) > 0 || savedOnly
 			if snapshot.CID == existingCID || !client.TemporaryChats() || !saved {

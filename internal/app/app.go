@@ -341,6 +341,7 @@ func (instance *Instance) Serve(ctx context.Context) error {
 	adapter.SetResponseModes(cfg.NonstreamKeepalive, cfg.FakeStream)
 	adapter.SetContinueSession(cfg.ContinueSession)
 	gemini.SetNeonCompat(cfg.NeonCompat)
+	gemini.SetCarbonCompat(cfg.CarbonCompat)
 	settings := admin.NewSettings(envPath, cfg, func(next config.Config) {
 		config.SetModelMapping(next.ModelMapping)
 		config.SetHiddenModels(next.HiddenModels)
@@ -363,6 +364,7 @@ func (instance *Instance) Serve(ctx context.Context) error {
 		adapter.SetResponseModes(next.NonstreamKeepalive, next.FakeStream)
 		adapter.SetContinueSession(next.ContinueSession)
 		gemini.SetNeonCompat(next.NeonCompat)
+		gemini.SetCarbonCompat(next.CarbonCompat)
 		manager.SetSettings(accounts.Settings{
 			InitTimeout: next.InitTimeout, RetryInterval: next.AccountCooldown, Proxy: next.ProxyURL,
 			SaveHistory: next.SaveHistory, AuthDir: authDirectory, Concurrency: next.PerAccountConcurrency,
