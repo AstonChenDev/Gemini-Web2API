@@ -54,6 +54,7 @@ const envNames: Record<string, string> = {
   proxy_api_key: 'PROXY_API_KEY',
   proxy: 'PROXY',
   save_history: 'GEMINI_SAVE_HISTORY',
+  neon_compat: 'GEMINI_NEON_COMPAT',
   continue_session: 'GEMINI_CONTINUE_SESSION',
   nonstream_keepalive: 'NONSTREAM_KEEPALIVE',
   fake_stream: 'FAKE_STREAM',
@@ -434,6 +435,7 @@ export function SettingsPage() {
     proxy: m.proxy,
     auth_states: m.authStates,
     save_history: m.saveHistory,
+    neon_compat: m.neonCompat,
     continue_session: m.continueSession,
     nonstream_keepalive: m.nonstreamKeepalive,
     fake_stream: m.fakeStream,
@@ -676,6 +678,15 @@ export function SettingsPage() {
               checked={value.save_history}
               onCheckedChange={(next) => {
                 set('save_history', next)
+              }}
+            />
+          </SettingRow>
+          <SettingRow id="neon_compat" label={m.neonCompat} hint={m.neonCompatHint}>
+            <SwitchControl
+              id="neon_compat"
+              checked={value.neon_compat}
+              onCheckedChange={(next) => {
+                set('neon_compat', next)
               }}
             />
           </SettingRow>

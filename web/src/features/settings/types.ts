@@ -3,6 +3,7 @@ export interface ServiceConfig {
   proxy_api_key: string
   proxy: string
   save_history: boolean
+  neon_compat: boolean
   continue_session: boolean
   nonstream_keepalive: boolean
   fake_stream: boolean
@@ -61,6 +62,7 @@ export const editableKeys = [
   'proxy_api_key',
   'proxy',
   'save_history',
+  'neon_compat',
   'continue_session',
   'nonstream_keepalive',
   'fake_stream',

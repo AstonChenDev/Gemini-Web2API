@@ -52,6 +52,7 @@
 - **图片**：图片 ID 用于对话生图和 `/v1/images/*`（`n` 支持 1 至 10 张），`size` 与 `imageConfig.aspectRatio` 支持 1:1、9:16、3:4、4:3、16:9、2:3、21:9、1:8、8:1（`gemini-gif` 与 `gemini-video-gif` 动图对齐到官网 16:9 或 9:16）
 - **视频**：视频 ID 的 `imageConfig.aspectRatio` 支持横向 16:9 与竖向 9:16
 - **会话历史**：Task、Deep Research、GIF 动图、音乐与视频请求使用普通会话；`GEMINI_SAVE_HISTORY=false`（默认）时，这些请求新建的会话在生成结束超过一分钟且没有续接后或服务停止时自动从账号历史中删除（Task 会话同时删除关联任务记录）
+- 普通 Neon 经常卡住或返回固定拒答时，可在「设置 → 上游与调度」中启用**Neon 兼容模式**。账号需同时提供 Neon 和 Neon Task，且只对默认或指定为 Low 的新对话生效。中高档、工具、Gem 和已有会话仍按原方式发送。兼容对话使用上述普通会话清理机制，要求全程不写入官网历史时请保持关闭。
 - **Deep Research**：研究计划与进度作为思考内容返回，报告作为正文返回，报告中的引用以各协议的引用字段给出网页来源；一次通常需要十几分钟，客户端请求超时要设得更长；`/v1beta/interactions` 中的 `deep-research*` 代理映射到 `gemini-deep-research`（网页端没有独立的 Deep Research Max 档位）
 - **配额**：上下文窗口、模型权限和配额由账号的套餐与地区决定，账号用量在管理端账号页查看
 - **token usage**：文本输入、可见输出和思考摘要按 Gemini tokenizer 计算；计数接口中的图片、音频、视频与 PDF 按 Gemini API 计数规则估算
@@ -398,6 +399,7 @@ OpenAI SDK 的 base URL 使用 `http://127.0.0.1:8007/v1`；Claude 和 Google Ge
 | 变量 | 说明 | 默认值 |
 | --- | --- | --- |
 | `GEMINI_SAVE_HISTORY` | 是否写入 Gemini 官网历史记录 | `false` |
+| `GEMINI_NEON_COMPAT` | 普通 Neon 低档新对话使用兼容模式。可在设置的「上游与调度」中切换，立即生效。会写入官网历史，关闭保存历史时按会话历史规则清理 | `false` |
 | `GEMINI_CONTINUE_SESSION` | 多轮对话续接上一轮所在的 Gemini 官网会话，只发送新消息（实验性） | `false` |
 | `NONSTREAM_KEEPALIVE` | 非流式请求等待结果期间每 10 秒写出一个换行 | `true` |
 | `FAKE_STREAM` | 流式请求收齐完整结果后再按流式输出 | `false` |

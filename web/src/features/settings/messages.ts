@@ -39,6 +39,9 @@ export const settingsMessages = defineMessages({
       '流式请求收齐完整结果后再输出，中途中断时换账号重新生成，首个输出要等到回答完成',
     saveHistory: '保存官网历史',
     saveHistoryHint: '对话写入 Gemini 官网的历史记录；修改后账号重新初始化',
+    neonCompat: 'Neon 兼容模式',
+    neonCompatHint:
+      '普通 Neon 对话卡住或反复拒答时可试用。仅对低思考强度的新对话生效。对话会写入官网历史，关闭保存历史时，服务会在对话不再续接后尝试删除。',
     continueSession: '续接官网会话（实验性）',
     continueSessionHint:
       '多轮对话在上一轮所在的 Gemini 官网会话中继续，只发送新消息；关闭时每个请求新建会话并发送完整对话',
@@ -214,6 +217,9 @@ export const settingsMessages = defineMessages({
       '串流請求收齊完整結果後再輸出，中途中斷時換帳號重新產生，第一個輸出要等到回答完成',
     saveHistory: '儲存到 Gemini 網頁應用程式紀錄',
     saveHistoryHint: '對話寫入 Gemini 網頁應用程式的歷史紀錄；修改後帳號重新初始化',
+    neonCompat: 'Neon 相容模式',
+    neonCompatHint:
+      '一般 Neon 對話卡住或反覆拒答時可試用。僅適用於低思考強度的新對話。對話會寫入網頁版紀錄，若已關閉儲存紀錄，服務會在對話不再接續後嘗試刪除。',
     continueSession: '接續 Gemini 網頁應用程式對話（實驗功能）',
     continueSessionHint:
       '多輪對話在上一輪所在的 Gemini 網頁應用程式對話中繼續，只傳送新訊息；關閉時每個請求都會建立新對話並傳送完整對話內容',
@@ -390,6 +396,9 @@ export const settingsMessages = defineMessages({
     saveHistory: 'Save to Gemini web app history',
     saveHistoryHint:
       'Conversations are written to the Gemini web app history; accounts re-initialize on change',
+    neonCompat: 'Neon compatibility mode',
+    neonCompatHint:
+      'Try this if Neon stalls or repeatedly refuses prompts. Applies only to new standard chats at Low effort. Gemini saves these chats to web history. With history off, the service tries to delete them after the session expires.',
     continueSession: 'Continue Gemini web app chats (experimental)',
     continueSessionHint:
       'Multi-turn conversations continue in the Gemini web app chat of the previous turn and send only new messages; when off, each request starts a new chat with the full conversation',
@@ -578,6 +587,9 @@ export const settingsMessages = defineMessages({
     saveHistory: 'Gemini ウェブアプリの履歴に保存',
     saveHistoryHint:
       '会話を Gemini ウェブアプリの履歴に書き込みます。変更するとアカウントは再初期化されます',
+    neonCompat: 'Neon 互換モード',
+    neonCompatHint:
+      'Neon が応答を停止したり回答を繰り返し拒否したりする場合にお試しください。思考レベルが低い新規の通常チャットのみが対象です。チャットはウェブ版の履歴に残ります。履歴の保存がオフの場合、セッション終了後に削除を試みます。',
     continueSession: 'Gemini ウェブアプリのチャットを続ける（試験運用）',
     continueSessionHint:
       '複数ターンの会話を前のターンと同じ Gemini ウェブアプリのチャットで続け、新しいメッセージだけを送信します。オフの場合はリクエストごとに新しいチャットを作成し、会話全体を送信します',
@@ -763,6 +775,9 @@ export const settingsMessages = defineMessages({
       '스트리밍 요청의 전체 결과를 받은 뒤 출력합니다. 중간에 끊기면 다른 계정으로 다시 생성하며 첫 출력은 답변이 완료될 때 도착합니다',
     saveHistory: 'Gemini 웹 앱 기록에 저장',
     saveHistoryHint: '대화를 Gemini 웹 앱 기록에 남깁니다. 변경하면 계정이 다시 초기화됩니다',
+    neonCompat: 'Neon 호환 모드',
+    neonCompatHint:
+      'Neon이 멈추거나 답변을 반복해서 거부하면 사용해 보세요. 사고 수준이 낮은 새 일반 대화에만 적용됩니다. 웹 기록에 대화가 저장되며 기록 저장을 끄면 세션이 만료된 후 삭제를 시도합니다.',
     continueSession: 'Gemini 웹 앱 채팅 이어가기(실험용)',
     continueSessionHint:
       '여러 턴의 대화를 이전 턴과 같은 Gemini 웹 앱 채팅에서 이어가며 새 메시지만 보냅니다. 끄면 요청마다 새 채팅을 만들고 전체 대화를 보냅니다',
@@ -948,6 +963,9 @@ export const settingsMessages = defineMessages({
     saveHistory: 'Enregistrer dans l’historique de l’application Web Gemini',
     saveHistoryHint:
       'Les conversations sont écrites dans l’historique de l’application Web Gemini ; les comptes se réinitialisent après modification',
+    neonCompat: 'Mode de compatibilité Neon',
+    neonCompatHint:
+      'À essayer si Neon se bloque ou refuse de répondre à plusieurs reprises. Uniquement pour les nouvelles discussions standard à faible effort. Si la conservation est désactivée, le service tente de les supprimer de l’historique Web après expiration de la session.',
     continueSession: 'Poursuivre les discussions de l’application Web Gemini (expérimental)',
     continueSessionHint:
       'Les conversations à plusieurs tours se poursuivent dans la discussion de l’application Web Gemini du tour précédent et n’envoient que les nouveaux messages ; désactivé, chaque requête ouvre une nouvelle discussion avec toute la conversation',
@@ -1139,6 +1157,9 @@ export const settingsMessages = defineMessages({
     saveHistory: 'Im Verlauf der Gemini Web-App speichern',
     saveHistoryHint:
       'Unterhaltungen werden im Verlauf der Gemini Web-App gespeichert; Konten werden nach einer Änderung neu initialisiert',
+    neonCompat: 'Neon-Kompatibilitätsmodus',
+    neonCompatHint:
+      'Für den Fall, dass Neon hängen bleibt oder wiederholt Antworten verweigert. Gilt nur für neue Standardchats mit niedriger Denkstufe. Gemini speichert die Chats im Webverlauf. Bei ausgeschaltetem Verlauf versucht der Dienst nach Sitzungsende, sie zu löschen.',
     continueSession: 'Chats in der Gemini Web-App fortsetzen (experimentell)',
     continueSessionHint:
       'Unterhaltungen mit mehreren Runden werden im Chat der Gemini Web-App aus der vorherigen Runde fortgesetzt und senden nur neue Nachrichten; ist die Option deaktiviert, startet jede Anfrage einen neuen Chat mit der gesamten Unterhaltung',

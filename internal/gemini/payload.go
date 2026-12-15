@@ -86,7 +86,11 @@ func buildGeneratePayload(request GenerateRequest, language string, preferences 
 		inner[41] = []any{1}
 	}
 	inner[49] = int(request.Feature)
-	if request.Feature == FeatureTask {
+	if request.neonCompat {
+		// 与 gemini-web2api-go 的 Neon 普通档一致。仅复用功能编号，保留普通对话的
+		// 模型和选项，不发送显式 Task 的第 83 槽、首次使用确认或条款请求。
+		inner[49] = int(FeatureTask)
+	} else if request.Feature == FeatureTask {
 		inner[83] = 1
 	}
 	if request.tools != nil {
@@ -108,7 +112,7 @@ func buildGeneratePayload(request GenerateRequest, language string, preferences 
 	inner[61] = []any{}
 	if request.personalIntelligence {
 		inner[67] = 1
-		if temporaryChat || request.FormatOption != 0 || request.Feature == FeatureDeepResearch && !request.researchConfirm || request.tools != nil && request.tools.count > 0 {
+		if temporaryChat || request.neonCompat || request.FormatOption != 0 || request.Feature == FeatureDeepResearch && !request.researchConfirm || request.tools != nil && request.tools.count > 0 {
 			inner[67] = 0
 		}
 	}

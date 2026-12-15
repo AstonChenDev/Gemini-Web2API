@@ -97,7 +97,7 @@ func (h *handler) ping(ctx context.Context, request *logging.Request, client *ge
 		Prompt: warmupPrompt,
 		Model:  model,
 		OnSession: func(snapshot gemini.ConversationSnapshot) {
-			if snapshot.CID != "" {
+			if snapshot.CID != "" && snapshot.Saved {
 				createdCIDs = append(createdCIDs, snapshot.CID)
 			}
 		},
@@ -110,7 +110,7 @@ func (h *handler) ping(ctx context.Context, request *logging.Request, client *ge
 		}
 		return nil
 	})
-	if client.TemporaryChats() && (resolved.Feature.SavedChatOnly() || resolved.FormatOption != 0) && len(createdCIDs) > 0 {
+	if client.TemporaryChats() && len(createdCIDs) > 0 {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		level := gemini.ThinkingLevel(0)

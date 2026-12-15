@@ -83,6 +83,8 @@ type GenerateRequest struct {
 	researchConfirm bool
 	// researchPlan 接收 Deep Research 计划卡片上确认按钮的文字
 	researchPlan *string
+	// neonCompat 表示普通 Neon 新对话采用兼容参数，本轮解析模型后决定
+	neonCompat bool
 	// personalIntelligence 表示账号目录提供 Personal Intelligence 开关
 	personalIntelligence bool
 	Files                []FileData

@@ -48,6 +48,7 @@ type ServiceConfig struct {
 	ProxyAPIKey      string   `json:"proxy_api_key"`
 	Proxy            string   `json:"proxy"`
 	SaveHistory      bool     `json:"save_history"`
+	NeonCompat       bool     `json:"neon_compat"`
 	ContinueSession  bool     `json:"continue_session"`
 	Keepalive        bool     `json:"nonstream_keepalive"`
 	FakeStream       bool     `json:"fake_stream"`
@@ -92,6 +93,7 @@ type ConfigUpdate struct {
 	ProxyAPIKey           *string `json:"proxy_api_key"`
 	Proxy                 *string `json:"proxy"`
 	SaveHistory           *bool   `json:"save_history"`
+	NeonCompat            *bool   `json:"neon_compat"`
 	ContinueSession       *bool   `json:"continue_session"`
 	Keepalive             *bool   `json:"nonstream_keepalive"`
 	FakeStream            *bool   `json:"fake_stream"`
@@ -129,7 +131,7 @@ func (s *Settings) View() ServiceConfig {
 	defer s.mu.RUnlock()
 	cfg := s.current
 	view := ServiceConfig{
-		ProxyAPIKey: cfg.ProxyAPIKey, Proxy: cfg.ProxyURL, SaveHistory: cfg.SaveHistory, ContinueSession: cfg.ContinueSession,
+		ProxyAPIKey: cfg.ProxyAPIKey, Proxy: cfg.ProxyURL, SaveHistory: cfg.SaveHistory, NeonCompat: cfg.NeonCompat, ContinueSession: cfg.ContinueSession,
 		Keepalive: cfg.NonstreamKeepalive, FakeStream: cfg.FakeStream,
 		ModelMapping: config.FormatModelMapping(cfg.ModelMapping), HiddenModels: config.FormatHiddenModels(cfg.HiddenModels), AccountCooldown: shortDuration(cfg.AccountCooldown),
 		SessionTTL: shortDuration(cfg.SessionTTL), InitTimeout: shortDuration(cfg.InitTimeout), LogLevel: cfg.LogLevel,
@@ -241,6 +243,7 @@ func (s *Settings) Update(update ConfigUpdate) error {
 		env["PROXY"] = proxy
 	}
 	setBool(update.SaveHistory, "GEMINI_SAVE_HISTORY", &next.SaveHistory)
+	setBool(update.NeonCompat, "GEMINI_NEON_COMPAT", &next.NeonCompat)
 	setBool(update.ContinueSession, "GEMINI_CONTINUE_SESSION", &next.ContinueSession)
 	setBool(update.Keepalive, "NONSTREAM_KEEPALIVE", &next.NonstreamKeepalive)
 	setBool(update.FakeStream, "FAKE_STREAM", &next.FakeStream)

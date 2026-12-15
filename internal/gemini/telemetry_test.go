@@ -28,6 +28,7 @@ type telemetryStubClient struct {
 	tls_client.HttpClient
 	mu                  sync.Mutex
 	requests            []recordedTelemetryReq
+	editReply           func([]any)
 	sendDone            chan struct{}
 	sendOnce            sync.Once
 	telemetryErr        error
@@ -140,6 +141,9 @@ func (s *telemetryStubClient) handle(req *http.Request, withCookies bool) (*http
 			root[4] = []any{[]any{"rc_1", []any{"OK"}, nil, nil, nil, nil, nil, nil, []any{2}}}
 			root[39] = "cf41b0e0dd7d53e5"
 			root[42] = "4 Hydrogen"
+			if s.editReply != nil {
+				s.editReply(root)
+			}
 			item := []any{nil, nil, nil, []any{nil, nil, nil, root}}
 			msg := []any{nil, []any{nil, nil, nil, nil, nil, nil, []any{item}}}
 			frame1, _ := json.Marshal([]any{[]any{1, []any{msg}}, []any{2, []any{[]any{nil, nil, nil, []any{}}}}})

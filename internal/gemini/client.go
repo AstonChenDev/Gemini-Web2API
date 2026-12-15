@@ -32,6 +32,13 @@ const (
 	pathBatch    = "/_/BardChatUi/data/batchexecute"
 )
 
+var neonCompat atomic.Bool
+
+// SetNeonCompat 设置普通 Neon 新对话的兼容模式，不重启账号客户端。
+func SetNeonCompat(enabled bool) {
+	neonCompat.Store(enabled)
+}
+
 // Client 表示与单一账号身份绑定的 Gemini Web 协议客户端
 type Client struct {
 	httpClient tls_client.HttpClient
@@ -430,6 +437,24 @@ func (c *Client) init(ctx context.Context, allowRefresh bool) error {
 	return nil
 }
 
+// useNeonCompat 只允许已登录、同时开放 Neon 普通与 Task 目录项的账号使用低档兼容请求。
+// 续接会话、工具请求和较高思考强度维持原协议，避免改变会话语义或被静默降档。
+func (c *Client) useNeonCompat(catalog ModelCatalog, model Model, request GenerateRequest) bool {
+	if !neonCompat.Load() || c.guest || model.ID != "gemini-4-neon" || model.Mode != 3 ||
+		request.Feature != 0 || request.FormatOption != 0 || request.Gem != "" || request.ClientTools ||
+		request.Branch || request.Conversation.Snapshot().CID != "" ||
+		(request.ThinkingLevel != 0 && request.ThinkingLevel != ThinkingLow) {
+		return false
+	}
+	level := model.thinkingLevel(request.ThinkingLevel)
+	if level != 0 && level != ThinkingLow {
+		return false
+	}
+	task, err := catalog.Resolve(model.ID + "-task")
+	return err == nil && task.Feature == FeatureTask && task.Hash == model.Hash &&
+		task.Mode == model.Mode && task.Variant == model.Variant && task.thinkingLevel(ThinkingLow) == ThinkingLow
+}
+
 // Stream 执行一次生成并只输出规范事件，Deep Research 按官网计划、确认与报告流程执行
 func (c *Client) Stream(ctx context.Context, request GenerateRequest, emit func(Event) error) error {
 	if bootstrap, err := c.bootstrapSnapshot(); err == nil {
@@ -451,7 +476,6 @@ func (c *Client) stream(ctx context.Context, request GenerateRequest, emit func(
 		return err
 	}
 	request.ModelMode = model.Mode
-	request.ThinkingLevel = model.thinkingLevel(request.ThinkingLevel)
 	if model.Feature != 0 {
 		request.Feature = model.Feature
 	}
@@ -461,7 +485,9 @@ func (c *Client) stream(ctx context.Context, request GenerateRequest, emit func(
 	request.Gem = model.Gem
 	request.tools = bootstrap.Catalog.toolSelectionWith(request.Feature, request.AspectRatio, request.FormatOption, request.ImageCount)
 	request.personalIntelligence = bootstrap.Catalog.personalIntelligence
-	temporaryChat := c.TemporaryChats() && !request.Feature.SavedChatOnly() && request.FormatOption == 0 && !request.ClientTools
+	request.neonCompat = c.useNeonCompat(bootstrap.Catalog, model, request)
+	request.ThinkingLevel = model.thinkingLevel(request.ThinkingLevel)
+	temporaryChat := c.TemporaryChats() && !request.neonCompat && !request.Feature.SavedChatOnly() && request.FormatOption == 0 && !request.ClientTools
 	if request.Conversation.Snapshot().Saved {
 		temporaryChat = false
 	}
@@ -597,6 +623,9 @@ func (c *Client) stream(ctx context.Context, request GenerateRequest, emit func(
 		previousMode = selectedModelMode(bootstrap.Catalog, bootstrap.Preferences)
 	}
 	inner := buildGeneratePayload(request, bootstrap.Language, bootstrap.Preferences, streamRequestID, contextID, temporaryChat, model.Mode != previousMode)
+	if request.neonCompat {
+		trace.Stage("Neon 兼容模式")
+	}
 	streamCtx, stopWatch := watchStreamIdle(ctx)
 	defer stopWatch()
 	chatMode := any(0)
