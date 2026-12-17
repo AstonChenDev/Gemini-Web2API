@@ -178,6 +178,18 @@ export const settingsMessages = defineMessages({
     accountSwitchInterval: '最短换号间隔',
     accountSwitchIntervalHint:
       '同一请求内前一个账号失败后，换到下一个账号前从上次失败起等待的最短秒数；关闭时不等待，同号重新生成不等待',
+    modelLimits: '按模型设置超时与重试',
+    modelLimitsHint:
+      '使用映射后的模型 ID。首事件和首正文从每次尝试开始计时，思考只算首事件。首事件后，连续没有新内容达到停顿上限时中止。额度不足仍按全局规则换号。',
+    modelLimitsHelp: '保存后新请求生效。留空用默认值，0 表示关闭。删除该行恢复全局设置。',
+    limitFirstEvent: '首事件超时',
+    limitFirstText: '首正文超时',
+    limitIdle: '停顿上限',
+    limitRegenerations: '重新生成上限',
+    addModelLimit: '添加模型',
+    limitInvalidModel: '请填写不含空格和斜杠的小写模型 ID',
+    limitDuplicate: '该模型已有设置',
+    limitInvalidNumber: '请填写有效的非负整数，或留空',
     firstEventTimeout: '单次尝试首事件超时',
     firstEventTimeoutHint:
       '每次尝试从取得账号起等待首个上游事件的最长时间，到时取消本次尝试并换号，计入非额度失败换号上限、不冷却账号，排除后台请求',
@@ -359,6 +371,19 @@ export const settingsMessages = defineMessages({
     accountSwitchInterval: '最短換號間隔',
     accountSwitchIntervalHint:
       '同一請求內前一個帳號失敗後，換到下一個帳號前自上次失敗起等待的最短秒數；關閉時不等待，同號重新產生不等待',
+    modelLimits: '依模型設定逾時與重試',
+    modelLimitsHint:
+      '使用對應後的模型 ID。首個事件與首段正文從每次嘗試開始計時，思考只算首個事件。之後持續沒有新內容達到停頓上限時中止。額度不足仍依全域規則切換帳號。',
+    modelLimitsHelp:
+      '儲存後對新請求生效。留空沿用預設值，填 0 關閉該限制或重試。刪除此列恢復全域設定。',
+    limitFirstEvent: '首事件逾時',
+    limitFirstText: '首段正文逾時',
+    limitIdle: '停頓上限',
+    limitRegenerations: '重新產生上限',
+    addModelLimit: '新增模型',
+    limitInvalidModel: '請填寫不含空格與斜線的小寫模型 ID',
+    limitDuplicate: '此模型已有設定',
+    limitInvalidNumber: '請填寫有效的非負整數或留空',
     firstEventTimeout: '單次嘗試首事件逾時',
     firstEventTimeoutHint:
       '每次嘗試自取得帳號起等待第一個上游事件的最長時間，逾時後取消本次嘗試並換號，計入非額度失敗換號上限、不冷卻帳號，排除背景請求',
@@ -552,6 +577,19 @@ export const settingsMessages = defineMessages({
     accountSwitchInterval: 'Minimum switch interval',
     accountSwitchIntervalHint:
       'Minimum seconds to wait after a failed attempt before switching to the next account within one request; off disables waiting, and same-account retries do not wait',
+    modelLimits: 'Timeouts and retries by model',
+    modelLimitsHint:
+      'Use the mapped model ID. Both initial timers start with each attempt. Thinking counts as the first event. The idle timeout measures gaps between content events. Quota switches follow global settings.',
+    modelLimitsHelp:
+      'Saving applies to new requests. Leave blank for defaults or enter 0 to disable a limit or retry. Remove a row to restore global settings.',
+    limitFirstEvent: 'First event',
+    limitFirstText: 'First answer text',
+    limitIdle: 'Idle timeout',
+    limitRegenerations: 'Max regenerations',
+    addModelLimit: 'Add model',
+    limitInvalidModel: 'Enter a lowercase model ID without spaces or slashes',
+    limitDuplicate: 'This model already has a rule',
+    limitInvalidNumber: 'Enter a valid nonnegative integer or leave blank',
     firstEventTimeout: 'First-event timeout',
     firstEventTimeoutHint:
       'Longest time a single attempt waits for its first upstream event after acquiring an account before cancelling and switching; counts toward max non-quota switches without cooling the account, and excludes background requests',
@@ -744,6 +782,19 @@ export const settingsMessages = defineMessages({
     accountSwitchInterval: '最短切替間隔',
     accountSwitchIntervalHint:
       '同じリクエスト内で前のアカウントが失敗した後、次のアカウントへ切り替えるまでに前回の失敗から待つ最短秒数。オフでは待機せず、同一アカウントの再生成でも待機しません',
+    modelLimits: 'モデル別のタイムアウトと再試行',
+    modelLimitsHint:
+      'マッピング後のモデル ID を使います。初回イベントと本文の待ち時間は試行開始時から計測します。思考は初回イベントにのみ該当します。その後は出力の間隔を監視します。割り当て制限には共通設定が適用されます。',
+    modelLimitsHelp:
+      '保存後の新規リクエストに適用します。空欄は既定値、0 は制限や再試行を無効にします。行を削除すると共通設定に戻ります。',
+    limitFirstEvent: '初回イベント',
+    limitFirstText: '本文の開始',
+    limitIdle: '無出力時間',
+    limitRegenerations: '再生成の上限',
+    addModelLimit: 'モデルを追加',
+    limitInvalidModel: '空白やスラッシュを含まない小文字のモデル ID を入力してください',
+    limitDuplicate: 'このモデルは設定済みです',
+    limitInvalidNumber: '0 以上の有効な整数を入力するか空欄にしてください',
     firstEventTimeout: '最初のイベントのタイムアウト',
     firstEventTimeoutHint:
       '各試行でアカウント取得から最初のイベントを待つ最長時間。超過すると試行を中止して別アカウントに切り替え、非クォータ失敗の切替上限に含め、アカウントはクールダウンしません（バックグラウンドは除外）',
@@ -933,6 +984,19 @@ export const settingsMessages = defineMessages({
     accountSwitchInterval: '최소 전환 간격',
     accountSwitchIntervalHint:
       '같은 요청에서 이전 계정이 실패한 뒤 다음 계정으로 전환하기 전 마지막 실패 시점부터 기다리는 최소 초. 끄면 기다리지 않으며 같은 계정 재생성 시에는 기다리지 않습니다',
+    modelLimits: '모델별 시간 제한 및 재시도',
+    modelLimitsHint:
+      '매핑된 모델 ID를 사용합니다. 첫 이벤트와 본문 대기는 각 시도 시작부터 계산합니다. 사고는 첫 이벤트로만 인정합니다. 이후에는 출력 간격을 확인합니다. 할당량에 따른 계정 전환은 전역 설정을 따릅니다.',
+    modelLimitsHelp:
+      '저장 후 새 요청부터 적용됩니다. 빈칸은 기본값이며 0은 제한 또는 재시도를 끕니다. 행을 삭제하면 전역 설정으로 돌아갑니다.',
+    limitFirstEvent: '첫 이벤트',
+    limitFirstText: '첫 본문',
+    limitIdle: '무응답 시간',
+    limitRegenerations: '최대 재생성 횟수',
+    addModelLimit: '모델 추가',
+    limitInvalidModel: '공백이나 슬래시 없이 소문자로 모델 ID를 입력하세요',
+    limitDuplicate: '이미 설정된 모델입니다',
+    limitInvalidNumber: '유효한 0 이상의 정수를 입력하거나 비워 두세요',
     firstEventTimeout: '첫 이벤트 시간 제한',
     firstEventTimeoutHint:
       '각 시도에서 계정을 받은 뒤 첫 업스트림 이벤트를 기다리는 최대 시간. 초과하면 시도를 취소하고 다른 계정으로 전환하며 비할당량 실패 전환 상한에 포함되고 계정을 쿨다운하지 않습니다(백그라운드 제외)',
@@ -1131,6 +1195,19 @@ export const settingsMessages = defineMessages({
     accountSwitchInterval: 'Intervalle minimal de changement',
     accountSwitchIntervalHint:
       'Nombre minimal de secondes à attendre depuis l’échec précédent avant de passer au compte suivant dans une même requête ; désactivé sans attente, sans effet pour une régénération sur le même compte',
+    modelLimits: 'Délais et tentatives par modèle',
+    modelLimitsHint:
+      'Utilisez l’identifiant après mappage. Les deux délais initiaux commencent à chaque tentative. La réflexion compte comme premier événement. Le délai d’inactivité mesure les pauses entre les sorties. Le quota suit les règles globales.',
+    modelLimitsHelp:
+      'Les changements enregistrés concernent les nouvelles requêtes. Laissez vide pour la valeur par défaut ou indiquez 0 pour désactiver. Supprimez la ligne pour rétablir les réglages globaux.',
+    limitFirstEvent: 'Premier événement',
+    limitFirstText: 'Début du texte',
+    limitIdle: 'Inactivité',
+    limitRegenerations: 'Régénérations max.',
+    addModelLimit: 'Ajouter un modèle',
+    limitInvalidModel: 'Saisissez un identifiant en minuscules, sans espace ni barre oblique',
+    limitDuplicate: 'Ce modèle est déjà configuré',
+    limitInvalidNumber: 'Saisissez un entier positif ou nul valide ou laissez vide',
     firstEventTimeout: 'Délai du premier événement',
     firstEventTimeoutHint:
       'Durée maximale d’attente du premier événement amont par tentative après attribution d’un compte avant annulation et changement de compte ; compte dans la limite hors quota sans mettre le compte en pause (requêtes en arrière-plan exclues)',
@@ -1326,6 +1403,19 @@ export const settingsMessages = defineMessages({
     accountSwitchInterval: 'Mindestabstand beim Wechsel',
     accountSwitchIntervalHint:
       'Mindestwartezeit in Sekunden ab dem vorherigen Fehlschlag vor dem Wechsel zum nächsten Konto innerhalb einer Anfrage; Aus ohne Wartezeit, bei erneutem Versuch auf demselben Konto keine Wartezeit',
+    modelLimits: 'Zeitlimits und Wiederholungen je Modell',
+    modelLimitsHint:
+      'Verwenden Sie die zugeordnete Modell-ID. Beide Startfristen beginnen mit jedem Versuch. Denkprozesse zählen als erstes Ereignis. Danach gilt das Zeitlimit für Pausen zwischen Ausgaben. Bei Kontingentgrenzen gelten die globalen Regeln.',
+    modelLimitsHelp:
+      'Nach dem Speichern für neue Anfragen wirksam. Leer übernimmt den Standard, 0 deaktiviert das Limit oder die Wiederholung. Entfernen Sie die Zeile für globale Einstellungen.',
+    limitFirstEvent: 'Erstes Ereignis',
+    limitFirstText: 'Erster Text',
+    limitIdle: 'Leerlauf',
+    limitRegenerations: 'Max. Neugenerierungen',
+    addModelLimit: 'Modell hinzufügen',
+    limitInvalidModel: 'Kleinbuchstaben ohne Leerzeichen und Schrägstriche verwenden',
+    limitDuplicate: 'Für dieses Modell gibt es bereits eine Regel',
+    limitInvalidNumber: 'Gültige nichtnegative ganze Zahl eingeben oder leer lassen',
     firstEventTimeout: 'Timeout bis zum ersten Ereignis',
     firstEventTimeoutHint:
       'Höchstdauer je Versuch ab Kontozuweisung bis zum ersten Upstream-Ereignis vor Abbruch und Kontowechsel; zählt zur Grenze ohne Kontingent, sperrt das Konto nicht und schließt Hintergrundanfragen aus',

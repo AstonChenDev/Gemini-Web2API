@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -18,6 +19,9 @@ import (
 
 // Settings 保存管理端可修改的配置，保存时写回 .env 并即时应用可热更新的项
 type Settings struct {
+	// updateMu 让并发保存的写盘和应用顺序一致。应用回调可能读取设置，不能一直持有 mu。
+	updateMu sync.Mutex
+
 	mu      sync.RWMutex
 	envPath string
 	active  config.Config
@@ -83,6 +87,8 @@ type ServiceConfig struct {
 	MaxAccountSwitches    string `json:"max_account_switches"`
 	MaxQuotaSwitches      string `json:"max_quota_switches"`
 	AccountSwitchInterval string `json:"account_switch_interval"`
+	// ModelGenerationLimits 只返回显式配置的模型，未设置的字段由服务运行时继承。
+	ModelGenerationLimits map[string]config.GenerationLimits `json:"model_generation_limits"`
 	// Invalid 是启动时取值无效、按默认值运行的 .env 项
 	Invalid []config.InvalidValue `json:"invalid"`
 	// Locked 是由进程环境变量或启动参数决定的配置项，键为 .env 名，值为 env 或 flag
@@ -125,6 +131,8 @@ type ConfigUpdate struct {
 	AccountSwitches       *string `json:"max_account_switches"`
 	QuotaSwitches         *string `json:"max_quota_switches"`
 	AccountSwitchInterval *string `json:"account_switch_interval"`
+	// 省略时不改，空对象恢复全局策略。保留原始 JSON 以复用启动校验，拒绝未知字段。
+	ModelGenerationLimits json.RawMessage `json:"model_generation_limits"`
 }
 
 // View 返回设置页的配置视图
@@ -151,6 +159,7 @@ func (s *Settings) View() ServiceConfig {
 		MaxAccountSwitches:    config.FormatAccountSwitches(cfg.MaxAccountSwitches),
 		MaxQuotaSwitches:      cfg.MaxQuotaSwitches,
 		AccountSwitchInterval: cfg.AccountSwitchInterval,
+		ModelGenerationLimits: cfg.ModelGenerationLimits,
 	}
 	if cfg.ListenAddress != s.active.ListenAddress {
 		view.RestartFields = append(view.RestartFields, "listen_addr")
@@ -186,6 +195,8 @@ func (h *handler) hedgeStats() []hedgeStat {
 
 // Update 校验修改，写回 .env 并应用可热更新的项
 func (s *Settings) Update(update ConfigUpdate) error {
+	s.updateMu.Lock()
+	defer s.updateMu.Unlock()
 	s.mu.Lock()
 	next := s.current
 	env := make(map[string]string)
@@ -325,6 +336,17 @@ func (s *Settings) Update(update ConfigUpdate) error {
 		env["FIRST_EVENT_HEDGE_MODELS"] = strings.Join(next.FirstEventHedgeModels, ",")
 	}
 	setChecked(update.FirstEventTimeout, "FIRST_EVENT_TIMEOUT", &next.FirstEventTimeout)
+	if update.ModelGenerationLimits != nil {
+		limits, err := config.ParseGenerationLimits(string(update.ModelGenerationLimits))
+		if err != nil {
+			problems = append(problems, fmt.Errorf("MODEL_GENERATION_LIMITS: %w", err))
+		} else if encoded, err := json.Marshal(limits); err != nil {
+			problems = append(problems, fmt.Errorf("MODEL_GENERATION_LIMITS: %w", err))
+		} else {
+			next.ModelGenerationLimits = limits
+			env["MODEL_GENERATION_LIMITS"] = string(encoded)
+		}
+	}
 	if update.AccountSwitches != nil {
 		value := validate("MAX_ACCOUNT_SWITCHES", *update.AccountSwitches)
 		next.MaxAccountSwitches = config.ParseAccountSwitches(value)

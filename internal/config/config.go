@@ -91,7 +91,7 @@ type Config struct {
 	FirstEventHedgeModels []string
 	// FirstEventTimeout 是单次尝试等待首个上游事件的最长时间：off 或正整数秒
 	FirstEventTimeout string
-	// ModelGenerationLimits 按映射后的模型 ID 覆盖生成超时与非额度重试策略，启动时读取。
+	// ModelGenerationLimits 按映射后的模型 ID 覆盖生成超时与非额度重试策略，保存后对新请求生效。
 	ModelGenerationLimits map[string]GenerationLimits
 	// MaxAccountSwitches 是非额度失败时一个请求最多换账号的次数，-1 表示每个可用账号各试一次
 	MaxAccountSwitches int
@@ -159,10 +159,10 @@ func Load() Config {
 	cfg.RoutingStrategy = value("ROUTING_STRATEGY")
 	cfg.FirstEventHedge = value("FIRST_EVENT_HEDGE")
 	cfg.FirstEventTimeout = value("FIRST_EVENT_TIMEOUT")
-	limits, err := parseGenerationLimits(envOrDefault("MODEL_GENERATION_LIMITS"))
+	limits, err := ParseGenerationLimits(envOrDefault("MODEL_GENERATION_LIMITS"))
 	if err != nil {
 		reject("MODEL_GENERATION_LIMITS", err.Error())
-		limits, _ = parseGenerationLimits(defaultModelGenerationLimits)
+		limits, _ = ParseGenerationLimits(defaultModelGenerationLimits)
 	}
 	cfg.ModelGenerationLimits = limits
 	cfg.MaxAccountSwitches = ParseAccountSwitches(value("MAX_ACCOUNT_SWITCHES"))

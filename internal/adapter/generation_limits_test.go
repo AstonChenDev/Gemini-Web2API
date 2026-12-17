@@ -55,6 +55,44 @@ func TestLimitsForModel(t *testing.T) {
 	}
 }
 
+// TestGenerationLimitSnapshot 验证领取账号后保存新值不会改变已受理的请求，
+// 即使稍后才开始流式读取或重试。空模型用于跳过测试账号的在线目录加载。
+func TestGenerationLimitSnapshot(t *testing.T) {
+	installTestLimits(t)
+	synctest.Test(t, func(t *testing.T) {
+		pool := testGenerationPool(t)
+		reserve := func(seconds int) *generationStart {
+			zero := 0
+			SetModelGenerationLimits(map[string]config.GenerationLimits{
+				"": {FirstEventTimeout: &seconds, MaxAccountSwitches: &zero, MaxRegenerations: &zero},
+			})
+			start, err := startGeneration(t.Context(), pool, "", sessionCreate, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(start.close)
+			return start
+		}
+		old, fresh := reserve(4), reserve(1)
+		for _, tc := range []struct {
+			start   *generationStart
+			timeout time.Duration
+		}{{fresh, time.Second}, {old, 4 * time.Second}} {
+			began := time.Now()
+			_, _, err := generateWithAccounts(t.Context(), pool, tc.start, ToolBridge{}, nil, nil,
+				func(string, bool, ToolBridge) attemptRunner {
+					return func(ctx context.Context, _ *gemini.Client, _ string, _ func(gemini.Event) error) (generationResult, error) {
+						<-ctx.Done()
+						return generationResult{}, ctx.Err()
+					}
+				})
+			if upstreamStatus(err) != 504 || time.Since(began) != tc.timeout {
+				t.Fatalf("等待 %v，预期 %v，错误 %v", time.Since(began), tc.timeout, err)
+			}
+		}
+	})
+}
+
 func testGenerationPool(t *testing.T) *balancer.AccountPool {
 	t.Helper()
 	pool := balancer.NewAccountPool(time.Minute, time.Minute)
@@ -118,7 +156,7 @@ func TestGenerationTimeouts(t *testing.T) {
 						return generationResult{}, ctx.Err()
 					}
 				}
-				_, _, err := generateWithAccounts(ctx, pool, &generationStart{newSession: true}, limits, ToolBridge{}, func(gemini.Event) error {
+				_, _, err := generateWithAccounts(ctx, pool, &generationStart{newSession: true, limits: limits}, ToolBridge{}, func(gemini.Event) error {
 					emitted++
 					return nil
 				}, nil, runner)
@@ -158,12 +196,12 @@ func TestGenerationRetryLimits(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pool := testGenerationPool(t)
-			start := &generationStart{newSession: !tc.rebuild, rebuildable: tc.rebuild}
+			start := &generationStart{newSession: !tc.rebuild, rebuildable: tc.rebuild, limits: tc.limits}
 			if tc.rebuild {
 				start.sessionKey = "prior"
 			}
 			var ids []string
-			_, _, err := generateWithAccounts(t.Context(), pool, start, tc.limits, ToolBridge{}, nil, nil,
+			_, _, err := generateWithAccounts(t.Context(), pool, start, ToolBridge{}, nil, nil,
 				func(string, bool, ToolBridge) attemptRunner {
 					return func(_ context.Context, _ *gemini.Client, id string, _ func(gemini.Event) error) (generationResult, error) {
 						ids = append(ids, id)
@@ -194,7 +232,7 @@ func TestGenerationCompletionAndCancellation(t *testing.T) {
 					limits = limitsForModel("gemini-4-hydrogen")
 				}
 				tries := 0
-				_, _, err := generateWithAccounts(ctx, pool, &generationStart{newSession: true}, limits, ToolBridge{}, nil, nil,
+				_, _, err := generateWithAccounts(ctx, pool, &generationStart{newSession: true, limits: limits}, ToolBridge{}, nil, nil,
 					func(string, bool, ToolBridge) attemptRunner {
 						return func(ctx context.Context, _ *gemini.Client, _ string, emit func(gemini.Event) error) (generationResult, error) {
 							tries++

@@ -365,6 +365,7 @@ func accountSessionError(err error) error {
 // generationStart 持有本次生成的首个账号槽和会话独占权，后台接口取得它后才确认接收请求
 type generationStart struct {
 	model          string
+	limits         generationLimits
 	sessionKey     string
 	newSession     bool
 	rebuildable    bool
@@ -399,7 +400,7 @@ func startGeneration(ctx context.Context, pool *balancer.AccountPool, sessionKey
 	if _, _, _, exists := conversations.get(sessionKey); policy == sessionRebuild && !exists {
 		sessionKey = ""
 	}
-	start := &generationStart{model: model, sessionKey: sessionKey, rebuildable: rebuildable, newSession: sessionKey == ""}
+	start := &generationStart{model: model, limits: limitsForModel(model), sessionKey: sessionKey, rebuildable: rebuildable, newSession: sessionKey == ""}
 	if policy == sessionCreate && sessionKey != "" {
 		releaseSession, err := conversations.tryAcquire(ctx, sessionKey)
 		if err != nil {
@@ -464,7 +465,7 @@ func runGenerationAttempts(
 		}
 	}
 	defer start.close()
-	return generateWithAccounts(ctx, pool, start, limitsForModel(start.model), bridge, onEvent, projection,
+	return generateWithAccounts(ctx, pool, start, bridge, onEvent, projection,
 		func(key string, newSession bool, tools ToolBridge) attemptRunner {
 			return func(ctx context.Context, client *gemini.Client, id string, emit func(gemini.Event) error) (generationResult, error) {
 				return runGenerationWithClient(ctx, pool, client, id, key, newSession, start.model, responseID, media, thinkingLevel, tools, prepare, emit)
@@ -478,7 +479,6 @@ func generateWithAccounts(
 	ctx context.Context,
 	pool *balancer.AccountPool,
 	start *generationStart,
-	limits generationLimits,
 	bridge ToolBridge,
 	onEvent func(gemini.Event) error,
 	projection *streamProjection,
@@ -487,6 +487,7 @@ func generateWithAccounts(
 	trace := logging.FromContext(ctx)
 	visibleOutput := func() bool { return projection != nil && projection.visibleOutput }
 	requestedModel := start.model
+	limits := start.limits
 	sessionKey := start.sessionKey
 	newSession, rebuildable := start.newSession, start.rebuildable
 

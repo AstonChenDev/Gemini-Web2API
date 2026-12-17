@@ -360,6 +360,7 @@ func (instance *Instance) Serve(ctx context.Context) error {
 		adapter.SetFirstEventHedge(firstEventHedge(next))
 		adapter.SetFirstEventTimeout(config.ParseOptionalSeconds(next.FirstEventTimeout))
 		adapter.SetAccountSwitches(next.MaxAccountSwitches)
+		adapter.SetModelGenerationLimits(next.ModelGenerationLimits)
 		adapter.SetQuotaSwitches(config.ParseQuotaSwitches(next.MaxQuotaSwitches))
 		adapter.SetAccountSwitchInterval(config.ParseOptionalSeconds(next.AccountSwitchInterval))
 		adapter.SetResponseModes(next.NonstreamKeepalive, next.FakeStream)

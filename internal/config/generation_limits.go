@@ -14,15 +14,15 @@ const defaultModelGenerationLimits = `{"gemini-4-neon":{"first_event_timeout":60
 // GenerationLimits 是单个模型的生成策略。超时单位为秒，0 关闭该项。
 // 带全局默认值的字段用指针区分“沿用默认值”和“明确设为零”。
 type GenerationLimits struct {
-	FirstEventTimeout  *int `json:"first_event_timeout"`
+	FirstEventTimeout  *int `json:"first_event_timeout,omitempty"`
 	FirstTextTimeout   int  `json:"first_text_timeout"`
 	StreamIdleTimeout  int  `json:"stream_idle_timeout"`
-	MaxAccountSwitches *int `json:"max_account_switches"`
-	MaxRegenerations   *int `json:"max_regenerations"`
+	MaxAccountSwitches *int `json:"max_account_switches,omitempty"`
+	MaxRegenerations   *int `json:"max_regenerations,omitempty"`
 }
 
-// parseGenerationLimits 整体验证模型策略，避免拼错键名或秒数溢出后悄悄放宽限制。
-func parseGenerationLimits(raw string) (map[string]GenerationLimits, error) {
+// ParseGenerationLimits 在启动和管理端保存时整体验证模型策略，避免拼错键名或秒数溢出后悄悄放宽限制。
+func ParseGenerationLimits(raw string) (map[string]GenerationLimits, error) {
 	var limits map[string]*GenerationLimits
 	decoder := json.NewDecoder(strings.NewReader(raw))
 	decoder.DisallowUnknownFields()
@@ -34,7 +34,7 @@ func parseGenerationLimits(raw string) (map[string]GenerationLimits, error) {
 	}
 	result := make(map[string]GenerationLimits, len(limits))
 	for id, limit := range limits {
-		if id == "" || id != strings.ToLower(strings.TrimSpace(id)) || strings.Contains(id, "/") || limit == nil {
+		if id == "" || id != strings.ToLower(id) || strings.ContainsAny(id, "/ \t\r\n") || limit == nil {
 			return nil, fmt.Errorf("请使用不带前缀的小写模型 ID 并提供策略对象：%q", id)
 		}
 		for _, seconds := range []*int{limit.FirstEventTimeout, &limit.FirstTextTimeout, &limit.StreamIdleTimeout} {

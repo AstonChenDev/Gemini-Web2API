@@ -430,7 +430,7 @@ Use `http://127.0.0.1:8007/v1` as the OpenAI SDK base URL. Claude and Google Gen
 | `FIRST_EVENT_HEDGE` | First-output backup request: `auto`, a wait in seconds, or `off` | `off` |
 | `FIRST_EVENT_HEDGE_MODELS` | Model IDs that send first-output backup requests, separated by commas | `gemini-4-carbon` |
 | `FIRST_EVENT_TIMEOUT` | Longest time a single attempt waits for its first upstream event after acquiring an account before cancelling and switching: `off` or positive integer seconds | `off` |
-| `MODEL_GENERATION_LIMITS` | Per-model generation timeouts and retry counts, read as JSON at startup | Only `gemini-4-neon` |
+| `MODEL_GENERATION_LIMITS` | Per-model generation timeouts and retry counts, editable live in the console | Only `gemini-4-neon` |
 | `MAX_ACCOUNT_SWITCHES` | How many times one request may switch accounts after a non-quota error such as a 5xx or a dropped stream; `0` keeps the first account | empty (each available account is tried once) |
 | `MAX_QUOTA_SWITCHES` | Maximum account switches on quota exhaustion or rate limits (429) within one request: `off` for unlimited, `0` to disable switching, or a positive integer | `off` |
 | `ACCOUNT_SWITCH_INTERVAL` | Minimum wait in seconds from a failed attempt before switching to the next account within one request: `off` or positive integer seconds | `off` |
@@ -449,6 +449,8 @@ The `--auth` and `--listen` flags override auth paths and the listener address; 
 
 ### Per-model generation limits
 
+Open **Settings → Upstream & routing → Timeouts and retries by model**, choose or enter a model ID, edit its limits and save. New requests use the saved settings immediately. Active generations keep their original limits. Remove a row and save to restore global settings for that model. Process environment overrides are read-only in the console.
+
 Only `gemini-4-neon` has an override by default. All times are in seconds. Streaming and non-streaming requests use the same limits.
 
 ```dotenv
@@ -458,7 +460,7 @@ MODEL_GENERATION_LIMITS='{"gemini-4-neon":{"first_event_timeout":60,"first_text_
 - Each attempt has 60 seconds to receive the first content event and 180 seconds to receive nonblank text from the primary candidate. Thinking counts only toward the first event.
 - After the first event, a gap of 120 seconds between content events ends the attempt. Heartbeats and usage messages do not extend the wait. Active answers can run past 180 seconds. Background jobs retain their existing timeouts.
 - Timeouts produce a 504 error, sent in-band if streaming has started. Non-quota failures trigger no account switches or regenerations. Quota and rate limits still follow `MAX_QUOTA_SWITCHES`.
-- Use canonical lowercase model IDs after `MODEL_MAPPING` in `.env`. The object replaces the entire default table. Use `{}` to restore previous behavior for all models. Omitted fields inherit the global setting or original default. A zero timeout disables that additional limit. Invalid settings produce a startup warning and fall back to the default table. Restart after editing.
+- Use canonical lowercase model IDs after `MODEL_MAPPING`. The object replaces the entire default table. Use `{}` to restore previous behavior for all models. Omitted fields inherit the global setting or original default. A zero timeout disables that additional limit. Validation or write failures leave the active policy unchanged. Manual edits to `.env` require a restart. Invalid settings at startup trigger a warning and fall back to the default table.
 
 ## Documentation
 

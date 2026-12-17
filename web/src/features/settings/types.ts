@@ -1,3 +1,5 @@
+import type { ModelLimits } from '@/features/settings/generationLimits'
+
 // ServiceConfig 对应 GET /api/config 返回与 PUT /api/config 接受的字段
 export interface ServiceConfig {
   proxy_api_key: string
@@ -36,6 +38,8 @@ export interface ServiceConfig {
   first_event_hedge_models: string
   // first_event_timeout 是单次尝试等待首个上游事件的最长时间：off 或正整数秒
   first_event_timeout?: string
+  // 模型策略单独维护表单草稿，避免刷新后因对象引用变化而误提交。
+  model_generation_limits?: ModelLimits
   // max_account_switches 是非额度失败时最多换号次数，空串表示每个可用账号各试一次
   max_account_switches?: string
   // max_quota_switches 是额度用尽时最多换号次数：off、0 或正整数
@@ -97,7 +101,9 @@ export const editableKeys = [
 
 // ConfigPatch 是提交给 PUT /api/config 的可写字段
 export type ConfigPatch = Partial<
-  Pick<ServiceConfig, (typeof editableKeys)[number]> & { admin_password: string }
+  Pick<ServiceConfig, (typeof editableKeys)[number] | 'model_generation_limits'> & {
+    admin_password: string
+  }
 >
 
 // ProxyStatus 对应 GET /api/proxies 的 proxy，checked_at 在首次检测前省略

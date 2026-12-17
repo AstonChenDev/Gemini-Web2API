@@ -28,6 +28,8 @@ import {
 } from '@/features/settings/apiKeys'
 import { DirectoryDialog } from '@/features/settings/DirectoryDialog'
 import { setSettingsDirty } from '@/features/settings/dirty'
+import { generationDraft, type LimitRow } from '@/features/settings/generationLimits'
+import { GenerationLimitsInput } from '@/features/settings/GenerationLimitsInput'
 import { ListInput } from '@/features/settings/ListInput'
 import { settingsMessages } from '@/features/settings/messages'
 import { OrderList } from '@/features/settings/OrderList'
@@ -82,6 +84,7 @@ const envNames: Record<string, string> = {
   first_event_hedge: 'FIRST_EVENT_HEDGE',
   first_event_hedge_models: 'FIRST_EVENT_HEDGE_MODELS',
   first_event_timeout: 'FIRST_EVENT_TIMEOUT',
+  model_generation_limits: 'MODEL_GENERATION_LIMITS',
   max_account_switches: 'MAX_ACCOUNT_SWITCHES',
   max_quota_switches: 'MAX_QUOTA_SWITCHES',
   account_switch_interval: 'ACCOUNT_SWITCH_INTERVAL',
@@ -358,10 +361,13 @@ export function SettingsPage() {
   const accountLabel = useAccountLabel()
   const catalog = (useModels().data?.models ?? []).map((model) => model.id)
   const [edited, setEdited] = useState<ServiceConfig | null>(null)
+  const [limitRows, setLimitRows] = useState<LimitRow[] | null>(null)
+  const limits = generationDraft(config.data?.model_generation_limits, limitRows)
   const [password, setPassword] = useState('')
   const [browsing, setBrowsing] = useState<{ start: string; replace: (path: string) => void }>()
   const [picking, setPicking] = useState(false)
   const hasChanges =
+    limits.dirty ||
     password !== '' ||
     (edited !== null &&
       config.data !== undefined &&
@@ -370,6 +376,7 @@ export function SettingsPage() {
   useEffect(() => {
     setSettingsDirty(hasChanges, () => {
       setEdited(null)
+      setLimitRows(null)
       setPassword('')
     })
     return () => {
@@ -383,6 +390,7 @@ export function SettingsPage() {
       client.setQueryData(configKey, data)
       void client.invalidateQueries({ queryKey: proxiesKey })
       setEdited(null)
+      setLimitRows(null)
       setPassword('')
       toast({ tone: 'success', title: m.saved })
     },
@@ -413,6 +421,7 @@ export function SettingsPage() {
     if (value[key] !== original[key]) patch[key] = value[key]
   }
   if (password) patch.admin_password = password
+  if (limits.dirty) patch.model_generation_limits = limits.limits
   const dirty = Object.keys(patch).length > 0
   const problems: SettingErrors = validateSettings(value, password, original.admin_password_set)
   const errorText = {
@@ -430,7 +439,7 @@ export function SettingsPage() {
     const problem = problems[key]
     return problem && errorText[problem]
   }
-  const invalid = Object.keys(problems).length > 0
+  const invalid = limits.invalid || Object.keys(problems).length > 0
   const labels: Record<string, string> = {
     listen_addr: m.listenAddr,
     proxy: m.proxy,
@@ -462,6 +471,7 @@ export function SettingsPage() {
     first_event_hedge: m.firstEventHedge,
     first_event_hedge_models: m.hedgeModels,
     first_event_timeout: m.firstEventTimeout,
+    model_generation_limits: m.modelLimits,
     max_account_switches: m.maxAccountSwitches,
     max_quota_switches: m.maxQuotaSwitches,
     account_switch_interval: m.accountSwitchInterval,
@@ -1007,6 +1017,23 @@ export function SettingsPage() {
               )}
             </span>
           </SettingRow>
+          {original.model_generation_limits !== undefined && (
+            <SettingRow
+              id="model_generation_limits"
+              label={m.modelLimits}
+              hint={m.modelLimitsHint}
+              align="start"
+              wide
+            >
+              <GenerationLimitsInput
+                draft={limits}
+                catalog={catalog}
+                config={value}
+                onChange={setLimitRows}
+                saving={save.isPending}
+              />
+            </SettingRow>
+          )}
           <SettingRow
             id="first_event_hedge"
             label={m.firstEventHedge}
@@ -1232,6 +1259,7 @@ export function SettingsPage() {
             <Button
               onClick={() => {
                 setEdited(null)
+                setLimitRows(null)
                 setPassword('')
               }}
             >

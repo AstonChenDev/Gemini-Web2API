@@ -16,7 +16,7 @@ import (
 
 var modelGenerationLimits atomic.Value // map[string]config.GenerationLimits
 
-// SetModelGenerationLimits 安装启动配置。账号重试与备用请求共享一次请求开始时选定的策略。
+// SetModelGenerationLimits 原子替换整份模型设置。账号重试和备用请求继续使用生成开始时的策略。
 func SetModelGenerationLimits(limits map[string]config.GenerationLimits) {
 	modelGenerationLimits.Store(maps.Clone(limits))
 }
