@@ -30,6 +30,7 @@ var Defaults = map[string]string{
 	"ADMIN_PASSWORD": "", "API_KEY_ACCOUNTS": "", "FIRST_EVENT_HEDGE": "off", "FIRST_EVENT_HEDGE_MODELS": "gemini-4-carbon", "FIRST_EVENT_TIMEOUT": "off",
 	"NONSTREAM_KEEPALIVE": "true", "FAKE_STREAM": "false",
 	"ACCOUNT_ORDER": "", "MODEL_ACCOUNTS": "", "MAX_ACCOUNT_SWITCHES": "", "MAX_QUOTA_SWITCHES": "off", "ACCOUNT_SWITCH_INTERVAL": "off",
+	"MODEL_GENERATION_LIMITS": defaultModelGenerationLimits,
 }
 
 // InvalidValue 是加载时取值无效、改用默认值的配置项，含 API key 的 API_KEY_ACCOUNTS 不记 Value
@@ -90,6 +91,8 @@ type Config struct {
 	FirstEventHedgeModels []string
 	// FirstEventTimeout 是单次尝试等待首个上游事件的最长时间：off 或正整数秒
 	FirstEventTimeout string
+	// ModelGenerationLimits 按映射后的模型 ID 覆盖生成超时与非额度重试策略，启动时读取。
+	ModelGenerationLimits map[string]GenerationLimits
 	// MaxAccountSwitches 是非额度失败时一个请求最多换账号的次数，-1 表示每个可用账号各试一次
 	MaxAccountSwitches int
 	// MaxQuotaSwitches 是额度用尽时一个请求最多换账号的次数：off 表示不限，0 表示不换号，正整数为上限
@@ -156,6 +159,12 @@ func Load() Config {
 	cfg.RoutingStrategy = value("ROUTING_STRATEGY")
 	cfg.FirstEventHedge = value("FIRST_EVENT_HEDGE")
 	cfg.FirstEventTimeout = value("FIRST_EVENT_TIMEOUT")
+	limits, err := parseGenerationLimits(envOrDefault("MODEL_GENERATION_LIMITS"))
+	if err != nil {
+		reject("MODEL_GENERATION_LIMITS", err.Error())
+		limits, _ = parseGenerationLimits(defaultModelGenerationLimits)
+	}
+	cfg.ModelGenerationLimits = limits
 	cfg.MaxAccountSwitches = ParseAccountSwitches(value("MAX_ACCOUNT_SWITCHES"))
 	cfg.MaxQuotaSwitches = value("MAX_QUOTA_SWITCHES")
 	cfg.AccountSwitchInterval = value("ACCOUNT_SWITCH_INTERVAL")

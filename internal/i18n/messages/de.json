@@ -201,6 +201,8 @@
   "上传附件时官网没有返回上传地址": "Hochladen der Anhänge: Die Gemini Web-App hat keine Upload-Adresse zurückgegeben",
   "上传附件时读取结果失败": "Lesen des Ergebnisses beim Hochladen von Anhängen fehlgeschlagen",
   "上游 %s 没有返回首个事件，超过 FIRST_EVENT_TIMEOUT": "Seit {0} kein erstes Ereignis vom Upstream, FIRST_EVENT_TIMEOUT überschritten",
+  "上游 %s 没有返回首段正文，超过 FIRST_TEXT_TIMEOUT": "Kein Antworttext innerhalb von {0} (FIRST_TEXT_TIMEOUT)",
+  "上游 %s 没有新内容，超过 STREAM_IDLE_TIMEOUT": "Seit {0} keine neuen Inhalte vom Upstream (STREAM_IDLE_TIMEOUT)",
   "上游 RPC": "Upstream-RPC",
   "上游 RPC 失败": "Upstream-RPC fehlgeschlagen",
   "上游临时失败，账号不冷却": "Temporärer Upstream-Fehler, keine Konto-Sperrzeit",

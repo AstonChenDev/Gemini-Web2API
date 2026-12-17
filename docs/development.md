@@ -183,6 +183,8 @@ Windows 托盘图标的消息在 `internal/desktop/menu_windows.go` 处理：
 - **生成执行**：处理函数调用 `runGeneration`，它经 `runGenerationAttempts` 用 `AccountPool.AcquireForModel` 取账号并经 `raceFirstEvent` 调用 `gemini.Client.Stream`；成功时 `ReportSuccess`，可重试错误时 `ReportFailure` 后换下一个账号；换号只发生在首个可见输出之前
   - **换号上限与间隔**：非额度失败的换号次数受 `MAX_ACCOUNT_SWITCHES` 控制（`SetAccountSwitches`），额度用尽与频率限制（429 与模型降级）的换号次数受 `MAX_QUOTA_SWITCHES` 控制（`SetQuotaSwitches`），达到上限后直接返回上游错误；换到另一个账号前按 `ACCOUNT_SWITCH_INTERVAL`（`SetAccountSwitchInterval`）从上次失败起等满最短间隔（同号重生成不等待，等待期间客户端断开即返回）
   - **首事件超时**：`FIRST_EVENT_TIMEOUT`（`SetFirstEventTimeout`）在 `startAttempt` 中按次独立计时，收到首个内容事件即停止；到时取消该尝试并换号，计入 `MAX_ACCOUNT_SWITCHES`、不冷却账号，无可用换号时返回 504；经 `withBackgroundJob` 排除 `background: true` 后台请求；三项均在设置保存后于下一次请求生效
+  - `internal/adapter/generation_limits.go` 在模型映射后读取 `MODEL_GENERATION_LIMITS`，为一次生成固定非额度换号和重新生成上限。两者均为 0 时，续接失败及固定失败回复也直接返回。额度错误沿用独立换号次数。
+  - 每次尝试分别计时。首事件和首正文的计时起点相同，思考事件只解除首事件等待。主候选内容到达后按事件间隔检查停顿，覆盖断流取回期间的等待。底层 `internal/gemini/idle.go` 的 600 秒保护仍然生效。模型覆盖由启动配置提供，全局设置页只调整未被覆盖的字段。
 - **账号顺序与模型绑定**：
   - `AccountPool.scopeExcluded`（`internal/balancer/apikey.go`）把请求 API key 在 `API_KEY_ACCOUNTS` 中的账号与目标模型在 `MODEL_ACCOUNTS` 中的账号取交集，范围之外的账号与访客会话不参与选号；模型的可用性、恢复时间、首事件备用请求与不可用原因只计绑定账号，未列出的模型可用全部账号
   - `fill-first` 先取上下文窗口最大的空闲账号，窗口相同时按 `SetAccountOrder` 排好的顺序取第一个：`ACCOUNT_ORDER` 列出的账号在前，其余按导入顺序排在后面

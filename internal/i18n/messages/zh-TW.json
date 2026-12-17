@@ -201,6 +201,8 @@
   "上传附件时官网没有返回上传地址": "上傳附件時 Gemini 網頁應用程式沒有回傳上傳位址",
   "上传附件时读取结果失败": "上傳附件時讀取結果失敗",
   "上游 %s 没有返回首个事件，超过 FIRST_EVENT_TIMEOUT": "上游 {0} 沒有傳回第一個事件，超過 FIRST_EVENT_TIMEOUT",
+  "上游 %s 没有返回首段正文，超过 FIRST_TEXT_TIMEOUT": "上游 {0} 沒有傳回首段正文，超過 FIRST_TEXT_TIMEOUT",
+  "上游 %s 没有新内容，超过 STREAM_IDLE_TIMEOUT": "上游 {0} 沒有新內容，超過 STREAM_IDLE_TIMEOUT",
   "上游 RPC": "上游 RPC",
   "上游 RPC 失败": "上游 RPC 失敗",
   "上游临时失败，账号不冷却": "上游暫時失敗，帳號不冷卻",

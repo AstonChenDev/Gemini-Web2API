@@ -430,6 +430,7 @@ Use `http://127.0.0.1:8007/v1` as the OpenAI SDK base URL. Claude and Google Gen
 | `FIRST_EVENT_HEDGE` | First-output backup request: `auto`, a wait in seconds, or `off` | `off` |
 | `FIRST_EVENT_HEDGE_MODELS` | Model IDs that send first-output backup requests, separated by commas | `gemini-4-carbon` |
 | `FIRST_EVENT_TIMEOUT` | Longest time a single attempt waits for its first upstream event after acquiring an account before cancelling and switching: `off` or positive integer seconds | `off` |
+| `MODEL_GENERATION_LIMITS` | Per-model generation timeouts and retry counts, read as JSON at startup | Only `gemini-4-neon` |
 | `MAX_ACCOUNT_SWITCHES` | How many times one request may switch accounts after a non-quota error such as a 5xx or a dropped stream; `0` keeps the first account | empty (each available account is tried once) |
 | `MAX_QUOTA_SWITCHES` | Maximum account switches on quota exhaustion or rate limits (429) within one request: `off` for unlimited, `0` to disable switching, or a positive integer | `off` |
 | `ACCOUNT_SWITCH_INTERVAL` | Minimum wait in seconds from a failed attempt before switching to the next account within one request: `off` or positive integer seconds | `off` |
@@ -439,12 +440,25 @@ Use `http://127.0.0.1:8007/v1` as the OpenAI SDK base URL. Claude and Google Gen
 - With `ROUTING_STRATEGY=round-robin`, requests rotate across accounts starting from a random position; with `fill-first`, the first idle account is preferred: accounts with the largest context window come first, accounts with the same window follow the `ACCOUNT_ORDER` order, and unlisted accounts follow in import order
 - Keys missing from `API_KEY_ACCOUNTS` can use every account; listed keys use only their accounts and never the guest session
 - Models missing from `MODEL_ACCOUNTS` can use every account; listed models pick only from their accounts, together with `API_KEY_ACCOUNTS`. The model details on the console's Models page can also set these accounts
-- `MAX_ACCOUNT_SWITCHES` does not count usage limits or rate limits (controlled separately by `MAX_QUOTA_SWITCHES`, unlimited by default); once the switches are used up, dropped streams and 5xx errors before the first output are still regenerated on the same account up to 3 times
+- `MAX_ACCOUNT_SWITCHES` does not count usage limits or rate limits (controlled separately by `MAX_QUOTA_SWITCHES`, unlimited by default); without a model override, dropped streams and 5xx errors before the first output can still trigger up to 3 regenerations on the same account after switches run out
 - `ACCOUNT_SWITCH_INTERVAL` applies only before switching to a different account, stops immediately if the client disconnects, and does not wait before same-account regeneration
 - `FIRST_EVENT_HEDGE` sends the same request from another idle account when the original has not returned its first event for a while and uses whichever answers first; `auto` uses the p95 first-event wait of each model over the last 24 hours
 - `FIRST_EVENT_TIMEOUT` times each attempt independently from acquiring an account until the first content event; when exceeded it cancels the attempt and switches accounts without cooling the account, counts toward `MAX_ACCOUNT_SWITCHES`, returns 504 when no switches remain, and excludes `background: true` requests; when combined with `FIRST_EVENT_HEDGE`, primary and backup attempts time independently and the timeout should exceed the hedge delay
 
 The `--auth` and `--listen` flags override auth paths and the listener address; `--open-ui` takes precedence over `OPEN_UI` to control whether the console opens in the browser after startup, and when neither is set it defaults to on when the program starts without arguments.
+
+### Per-model generation limits
+
+Only `gemini-4-neon` has an override by default. All times are in seconds. Streaming and non-streaming requests use the same limits.
+
+```dotenv
+MODEL_GENERATION_LIMITS='{"gemini-4-neon":{"first_event_timeout":60,"first_text_timeout":180,"stream_idle_timeout":120,"max_account_switches":0,"max_regenerations":0}}'
+```
+
+- Each attempt has 60 seconds to receive the first content event and 180 seconds to receive nonblank text from the primary candidate. Thinking counts only toward the first event.
+- After the first event, a gap of 120 seconds between content events ends the attempt. Heartbeats and usage messages do not extend the wait. Active answers can run past 180 seconds. Background jobs retain their existing timeouts.
+- Timeouts produce a 504 error, sent in-band if streaming has started. Non-quota failures trigger no account switches or regenerations. Quota and rate limits still follow `MAX_QUOTA_SWITCHES`.
+- Use canonical lowercase model IDs after `MODEL_MAPPING` in `.env`. The object replaces the entire default table. Use `{}` to restore previous behavior for all models. Omitted fields inherit the global setting or original default. A zero timeout disables that additional limit. Invalid settings produce a startup warning and fall back to the default table. Restart after editing.
 
 ## Documentation
 

@@ -430,6 +430,7 @@ OpenAI SDK 的 base URL 使用 `http://127.0.0.1:8007/v1`；Claude 和 Google Ge
 | `FIRST_EVENT_HEDGE` | 首个输出备用请求：`auto`、等待秒数或 `off` | `off` |
 | `FIRST_EVENT_HEDGE_MODELS` | 发起首个输出备用请求的模型 ID，多个用逗号分隔 | `gemini-4-carbon` |
 | `FIRST_EVENT_TIMEOUT` | 单次尝试从取得账号起等待首个上游事件的最长时间，到时取消并换号：`off` 或正整数秒 | `off` |
+| `MODEL_GENERATION_LIMITS` | 按模型设置生成超时和重试次数，启动时读取 JSON | 仅覆盖 `gemini-4-neon` |
 | `MAX_ACCOUNT_SWITCHES` | 上游返回 5xx、断流等非额度错误时一个请求最多换几次账号，`0` 为不换号 | 空（每个可用账号各试一次） |
 | `MAX_QUOTA_SWITCHES` | 同一请求内因额度用尽或频率限制（429）切换账号的次数上限：`off` 不限、`0` 不换号或正整数 | `off` |
 | `ACCOUNT_SWITCH_INTERVAL` | 同一请求内前一个账号失败后，换到下一个账号前从上次失败起等待的最短秒数：`off` 或正整数秒 | `off` |
@@ -439,12 +440,25 @@ OpenAI SDK 的 base URL 使用 `http://127.0.0.1:8007/v1`；Claude 和 Google Ge
 - `ROUTING_STRATEGY` 为 `round-robin` 时从随机位置开始在账号间轮流分配；为 `fill-first` 时优先使用排在前面的空闲账号：先用上下文窗口最大的账号，窗口相同的账号按 `ACCOUNT_ORDER` 的顺序使用，未列出的账号按导入顺序排在后面
 - `API_KEY_ACCOUNTS` 未列出的 key 可用全部账号，列出的 key 只用指定账号且不使用访客会话
 - `MODEL_ACCOUNTS` 未列出的模型可用全部账号，列出的模型只在指定账号中选号，与 `API_KEY_ACCOUNTS` 同时生效；也可在管理端“模型”页的模型详情中勾选
-- `MAX_ACCOUNT_SWITCHES` 不计额度用尽与频率限制（由 `MAX_QUOTA_SWITCHES` 单独控制，默认不限）；换号次数用尽后，首个输出之前的断流与 5xx 仍在同一账号上最多重新生成 3 次
+- `MAX_ACCOUNT_SWITCHES` 不计额度用尽与频率限制（由 `MAX_QUOTA_SWITCHES` 单独控制，默认不限）；未设置模型覆盖时，换号次数用尽后，首个输出之前的断流与 5xx 仍可在同一账号上最多重新生成 3 次
 - `ACCOUNT_SWITCH_INTERVAL` 仅在切换到另一个账号前生效，等待期间客户端断开即结束，同号重新生成不等待
 - `FIRST_EVENT_HEDGE` 在原请求迟迟没有首个输出时用另一个空闲账号发出同一请求，采用先返回的一个；`auto` 按各模型近 24 小时首个输出等待的 p95 发起
 - `FIRST_EVENT_TIMEOUT` 每次尝试从取得账号起独立计时，收到首个内容事件即停止；到时取消本次尝试并换号，计入 `MAX_ACCOUNT_SWITCHES`、不冷却账号，没有可换账号或换号用尽时返回 504；排除 `background: true` 后台请求，与 `FIRST_EVENT_HEDGE` 同开时原请求与备用请求各自计时，建议大于备用请求等待秒数
 
 命令行 `--auth` 和 `--listen` 可以覆盖认证路径与监听地址；`--open-ui` 优先于 `OPEN_UI`，控制启动后是否在浏览器中打开管理端，两者都未设置时不带参数启动默认打开。
+
+### 按模型限制生成等待时间
+
+默认仅对 `gemini-4-neon` 启用以下策略。时间单位为秒，流式与非流式共用，首事件和首段正文均从每次尝试开始计时。
+
+```dotenv
+MODEL_GENERATION_LIMITS='{"gemini-4-neon":{"first_event_timeout":60,"first_text_timeout":180,"stream_idle_timeout":120,"max_account_switches":0,"max_regenerations":0}}'
+```
+
+- 首个内容事件需在 60 秒内到达。思考计入首事件，只有主候选的非空白正文才能解除 180 秒的正文等待限制。
+- 首事件后，连续 120 秒没有新的内容事件就中止。心跳和用量消息不延长等待。只要持续输出，回答总时长可以超过 180 秒。后台任务沿用原本的超时规则。
+- 超时按 504 处理，已经开始的流通过流内错误返回。非额度错误不换号、不重新生成。额度和限频仍由 `MAX_QUOTA_SWITCHES` 控制。
+- 在 `.env` 中使用 `MODEL_MAPPING` 映射后的规范小写模型 ID。配置整体替换默认表，`{}` 可恢复全部模型的原有策略。未填写的字段沿用全局或原有默认值，超时填 0 关闭该项附加限制。配置无效时启动日志提示错误并回退到默认表。修改后重启生效。
 
 ## 详细文档
 

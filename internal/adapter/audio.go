@@ -127,7 +127,7 @@ func speechWithFailover(c *gin.Context, pool *balancer.AccountPool, modelID stri
 	trace := logging.FromContext(ctx)
 	excluded := make(map[string]struct{})
 	poolSize := pool.Size()
-	attempts, used, quotaSwitchCount := accountAttempts(max(poolSize, 1)), 0, 0
+	attempts, used, quotaSwitchCount := accountAttempts(max(poolSize, 1), int(accountSwitches.Load())), 0, 0
 	var lastFailedAt time.Time
 	lastFailedAccount := ""
 	var lastErr error

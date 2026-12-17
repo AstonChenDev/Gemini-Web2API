@@ -201,6 +201,8 @@
   "上传附件时官网没有返回上传地址": "Envoi des pièces jointes : l'application Web Gemini n'a renvoyé aucune adresse de téléversement",
   "上传附件时读取结果失败": "Échec de la lecture du résultat lors du téléversement de la pièce jointe",
   "上游 %s 没有返回首个事件，超过 FIRST_EVENT_TIMEOUT": "Aucun premier événement de l’amont pendant {0}, au-delà de FIRST_EVENT_TIMEOUT",
+  "上游 %s 没有返回首段正文，超过 FIRST_TEXT_TIMEOUT": "Aucun texte de réponse reçu en {0} (FIRST_TEXT_TIMEOUT)",
+  "上游 %s 没有新内容，超过 STREAM_IDLE_TIMEOUT": "Aucun nouveau contenu reçu depuis {0} (STREAM_IDLE_TIMEOUT)",
   "上游 RPC": "RPC en amont",
   "上游 RPC 失败": "Échec du RPC en amont",
   "上游临时失败，账号不冷却": "Échec temporaire en amont, pas de mise en pause du compte",

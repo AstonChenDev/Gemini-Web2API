@@ -335,6 +335,7 @@ func (instance *Instance) Serve(ctx context.Context) error {
 	pool.SetModelAccounts(cfg.ModelAccounts)
 	adapter.SetFirstEventHedge(firstEventHedge(cfg))
 	adapter.SetFirstEventTimeout(config.ParseOptionalSeconds(cfg.FirstEventTimeout))
+	adapter.SetModelGenerationLimits(cfg.ModelGenerationLimits)
 	adapter.SetAccountSwitches(cfg.MaxAccountSwitches)
 	adapter.SetQuotaSwitches(config.ParseQuotaSwitches(cfg.MaxQuotaSwitches))
 	adapter.SetAccountSwitchInterval(config.ParseOptionalSeconds(cfg.AccountSwitchInterval))

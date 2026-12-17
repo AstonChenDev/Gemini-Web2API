@@ -201,6 +201,8 @@
   "上传附件时官网没有返回上传地址": "Uploading attachments: the Gemini web app did not return an upload URL",
   "上传附件时读取结果失败": "Failed to read outcome while uploading attachments",
   "上游 %s 没有返回首个事件，超过 FIRST_EVENT_TIMEOUT": "No first event from upstream for {0}, exceeding FIRST_EVENT_TIMEOUT",
+  "上游 %s 没有返回首段正文，超过 FIRST_TEXT_TIMEOUT": "No answer text arrived within {0} (FIRST_TEXT_TIMEOUT)",
+  "上游 %s 没有新内容，超过 STREAM_IDLE_TIMEOUT": "No new upstream content for {0} (STREAM_IDLE_TIMEOUT)",
   "上游 RPC": "Upstream RPC",
   "上游 RPC 失败": "Upstream RPC failed",
   "上游临时失败，账号不冷却": "Transient upstream failure; account not put on cooldown",

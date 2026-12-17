@@ -454,7 +454,6 @@ func runGenerationAttempts(
 ) (generationResult, string, error) {
 	trace := logging.FromContext(ctx)
 	trace.SetResponseID(responseID)
-	visibleOutput := func() bool { return projection != nil && projection.visibleOutput }
 	trace.SetStage("选择账号")
 	start, _ := ctx.Value(generationStartKey{}).(*generationStart)
 	if start == nil {
@@ -465,8 +464,30 @@ func runGenerationAttempts(
 		}
 	}
 	defer start.close()
+	return generateWithAccounts(ctx, pool, start, limitsForModel(start.model), bridge, onEvent, projection,
+		func(key string, newSession bool, tools ToolBridge) attemptRunner {
+			return func(ctx context.Context, client *gemini.Client, id string, emit func(gemini.Event) error) (generationResult, error) {
+				return runGenerationWithClient(ctx, pool, client, id, key, newSession, start.model, responseID, media, thinkingLevel, tools, prepare, emit)
+			}
+		})
+}
+
+// generateWithAccounts 按请求开始时的策略选择账号。每次执行固定本轮会话与工具参数，
+// 避免并发备用请求读到下一轮已经修改的参数。
+func generateWithAccounts(
+	ctx context.Context,
+	pool *balancer.AccountPool,
+	start *generationStart,
+	limits generationLimits,
+	bridge ToolBridge,
+	onEvent func(gemini.Event) error,
+	projection *streamProjection,
+	runner func(key string, newSession bool, tools ToolBridge) attemptRunner,
+) (generationResult, string, error) {
+	trace := logging.FromContext(ctx)
+	visibleOutput := func() bool { return projection != nil && projection.visibleOutput }
 	requestedModel := start.model
-	sessionKey = start.sessionKey
+	sessionKey := start.sessionKey
 	newSession, rebuildable := start.newSession, start.rebuildable
 
 	excludedAccountIDs := make(map[string]struct{})
@@ -476,19 +497,18 @@ func runGenerationAttempts(
 	regenerated, regenerating := 0, false
 	// 声称工具不可用的回答只在首个可见输出前、还能在新会话重新生成时作废
 	ctx = context.WithValue(ctx, correctableKey{}, func() bool {
-		return !visibleOutput() && regenerated < regenerations && (sessionKey == "" || newSession || rebuildable)
+		return !visibleOutput() && regenerated < limits.regenerations && (sessionKey == "" || newSession || rebuildable)
 	})
 	availableAccounts := max(pool.Size(), 1)
 	requestAttempts := 1
 	if sessionKey == "" || newSession {
-		requestAttempts = accountAttempts(availableAccounts)
+		requestAttempts = accountAttempts(availableAccounts, limits.switches)
 	}
 	usedRequestAttempts := 0
 	// switches 是非额度失败后已换账号的次数，quotaSwitchCount 是额度失败后已换账号的次数，pinned 是非额度换号次数用尽后同号重新生成的账号
 	switches, quotaSwitchCount, pinned := 0, 0, ""
 	nonQuotaSwitchExhausted := func() bool {
-		limit := accountSwitches.Load()
-		return limit >= 0 && switches >= int(limit)
+		return limits.switches >= 0 && switches >= limits.switches
 	}
 	quotaSwitchExhausted := func() bool {
 		limit := quotaSwitches.Load()
@@ -538,7 +558,7 @@ func runGenerationAttempts(
 		if client == nil {
 			if sessionKey != "" && !newSession && accountID != "" {
 				if rebuildable {
-					sessionKey, newSession, requestAttempts = "", true, accountAttempts(availableAccounts)
+					sessionKey, newSession, requestAttempts = "", true, accountAttempts(availableAccounts, limits.switches)
 					continue
 				}
 				return generationResult{}, accountID, unavailableConversationAccount(ctx, pool, accountID, requestedModel)
@@ -559,21 +579,16 @@ func runGenerationAttempts(
 		if projection != nil && !projection.visibleOutput {
 			*projection = *newStreamProjection(projection.bridge, projection.includeThought)
 		}
-		attemptSessionKey, attemptNewSession := sessionKey, newSession
-		run := func(ctx context.Context, client *gemini.Client, accountID string, emit func(gemini.Event) error) (generationResult, error) {
-			return runGenerationWithClient(ctx, pool, client, accountID, attemptSessionKey, attemptNewSession, requestedModel, responseID, media, thinkingLevel, bridge, prepare, emit)
-		}
+		run := runner(sessionKey, newSession, bridge)
 		var target *hedgeTarget
 		if delay, ok := hedgeDelay(requestedModel); ok && (newSession || rebuildable) {
 			hedgeSessionKey := ""
 			if newSession {
 				hedgeSessionKey = sessionKey
 			}
-			target = &hedgeTarget{delay: delay, excluded: excludedAccountIDs, run: func(ctx context.Context, client *gemini.Client, accountID string, emit func(gemini.Event) error) (generationResult, error) {
-				return runGenerationWithClient(ctx, pool, client, accountID, hedgeSessionKey, true, requestedModel, responseID, media, thinkingLevel, bridge, prepare, emit)
-			}}
+			target = &hedgeTarget{delay: delay, excluded: excludedAccountIDs, run: runner(hedgeSessionKey, true, bridge)}
 		}
-		result, winnerID, err := raceFirstEvent(ctx, pool, requestedModel, client, accountID, releaseRequest, run, onEvent, target)
+		result, winnerID, err := raceFirstEvent(ctx, pool, requestedModel, client, accountID, releaseRequest, run, onEvent, target, limits)
 		accountID = winnerID
 		if err == nil {
 			result.Model = cmp.Or(result.Model, requestedModel)
@@ -593,6 +608,12 @@ func runGenerationAttempts(
 		if ctx.Err() != nil {
 			return generationResult{}, accountID, err
 		}
+		// 两项都禁用时，续接失败、上下文不足等专用分支也不能绕过限制重发。
+		// 额度耗尽及限频仍由 MAX_QUOTA_SWITCHES 独立控制。
+		if limits.switches == 0 && limits.regenerations == 0 && !quotaSwitchError(err) {
+			trace.AttemptFailed(accountID, upstreamStatus(err), err)
+			return generationResult{}, accountID, err
+		}
 		var mismatch *outputMismatchError
 		if errors.As(err, &mismatch) && mismatch.correction {
 			bridge.Corrected = true
@@ -600,7 +621,7 @@ func runGenerationAttempts(
 		if errors.Is(err, gemini.ErrConversationLost) && rebuildable && !newSession && !visibleOutput() {
 			trace.AttemptFailed(accountID, upstreamStatus(err), err)
 			retryPending = true
-			sessionKey, newSession, requestAttempts = "", true, accountAttempts(availableAccounts)
+			sessionKey, newSession, requestAttempts = "", true, accountAttempts(availableAccounts, limits.switches)
 			continue
 		}
 		if errors.Is(err, gemini.ErrGuestAttachments) && !pool.RetryAfter(ctx, requestedModel).IsZero() && (sessionKey == "" || newSession || rebuildable) {
@@ -625,11 +646,11 @@ func runGenerationAttempts(
 			default:
 				avoid(accountID)
 			}
-			if transient && !visibleOutput() && regenerated < regenerations {
+			if transient && !visibleOutput() && regenerated < limits.regenerations {
 				regenerated++
 				regenerating = true
 			}
-			sessionKey, newSession, requestAttempts = "", true, accountAttempts(availableAccounts)
+			sessionKey, newSession, requestAttempts = "", true, accountAttempts(availableAccounts, limits.switches)
 			continue
 		}
 		if isAccountContextError(err) {
@@ -642,7 +663,7 @@ func runGenerationAttempts(
 			regenerating = attemptRegenerating
 			continue
 		}
-		if (gemini.TransientError(err) || isOutputMismatchError(err)) && (sessionKey == "" || newSession) && regenerated < regenerations && !visibleOutput() {
+		if (gemini.TransientError(err) || isOutputMismatchError(err)) && (sessionKey == "" || newSession) && regenerated < limits.regenerations && !visibleOutput() {
 			regenerated++
 			trace.AttemptFailed(accountID, upstreamStatus(err), err)
 			retryPending = true
@@ -724,15 +745,12 @@ func waitSwitchInterval(ctx context.Context, failedAt time.Time, failedAccount, 
 }
 
 // accountAttempts 返回非额度失败时新会话请求最多尝试的账号数
-func accountAttempts(available int) int {
-	if limit := accountSwitches.Load(); limit >= 0 {
-		return min(available, int(limit)+1)
+func accountAttempts(available, limit int) int {
+	if limit >= 0 && limit < available {
+		return limit + 1
 	}
 	return available
 }
-
-// regenerations 是首个可见输出之前生成流中断、5xx、固定失败文字或输出不符合请求要求时重新生成的次数上限，优先换用其他账号，没有其他账号时回到失败的账号
-const regenerations = 3
 
 func runGenerationWithClient(
 	ctx context.Context,
