@@ -8,8 +8,11 @@ import (
 	"testing"
 )
 
-func compatCatalog(mode chatCompat) (ModelCatalog, Model) {
-	m := Model{ID: "gemini-4-neon", DisplayName: "4 Neon", Hash: "neon", Mode: 3}
+func compatCatalog(mode chatCompat, neonID string) (ModelCatalog, Model) {
+	m := Model{ID: neonID, DisplayName: "4 Neon", Hash: "neon", Mode: 3}
+	if neonID == "gemini-neon" {
+		m.DisplayName = "Neon"
+	}
 	if mode == compatCarbon {
 		m = Model{ID: "gemini-4-carbon", DisplayName: "4 Carbon", Hash: "carbon", Mode: 8}
 	}
@@ -36,7 +39,7 @@ func setCompatForTest(t *testing.T, neon, carbon bool) {
 
 func TestChatCompatScope(t *testing.T) {
 	for _, mode := range []chatCompat{compatNeon, compatCarbon} {
-		catalog, m := compatCatalog(mode)
+		catalog, m := compatCatalog(mode, "gemini-4-neon")
 		t.Run(m.ID, func(t *testing.T) {
 			setCompatForTest(t, true, true)
 			c := &Client{}
@@ -93,15 +96,19 @@ func TestChatCompatScope(t *testing.T) {
 }
 
 func TestNeonCompatStream(t *testing.T) {
-	testChatCompatStream(t, compatNeon)
+	for _, id := range []string{"gemini-4-neon", "gemini-neon"} {
+		t.Run(id, func(t *testing.T) {
+			testChatCompatStream(t, compatNeon, id)
+		})
+	}
 }
 
 func TestCarbonCompatStream(t *testing.T) {
-	testChatCompatStream(t, compatCarbon)
+	testChatCompatStream(t, compatCarbon, "")
 }
 
 // testChatCompatStream 经真实的载荷构造、WebChannel 解码和模型守卫校验两种模式。
-func testChatCompatStream(t *testing.T, mode chatCompat) {
+func testChatCompatStream(t *testing.T, mode chatCompat, neonID string) {
 	t.Helper()
 	for _, tc := range []struct {
 		name       string
@@ -138,7 +145,7 @@ func testChatCompatStream(t *testing.T, mode chatCompat) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			catalog, m := compatCatalog(mode)
+			catalog, m := compatCatalog(mode, neonID)
 			if tc.name == "only low" {
 				m.ThinkingLevels = []ThinkingLevel{ThinkingLow}
 				catalog.models[0] = m
