@@ -41,7 +41,7 @@ export const settingsMessages = defineMessages({
     saveHistoryHint: '对话写入 Gemini 官网的历史记录；修改后账号重新初始化',
     neonCompat: 'Neon 兼容模式',
     neonCompatHint:
-      '普通 Neon 对话卡住或反复拒答时可试用。仅对低思考强度的新对话生效。对话会写入官网历史，关闭保存历史时，服务会在对话不再续接后尝试删除。',
+      '普通 Neon 对话卡住或反复拒答时可试用。适用于默认档及账号支持的低、中、高思考强度的普通新对话。对话会写入官网历史，关闭保存历史时，服务会在对话不再续接后尝试删除。',
     carbonCompat: 'Carbon 兼容模式',
     carbonCompatHint:
       'Carbon 首字等待过长时可试用。仅用于低思考强度的普通新对话，仍校验实际模型。对话会写入官网历史，关闭保存历史时，服务会在对话不再续接后尝试删除。',
@@ -234,7 +234,7 @@ export const settingsMessages = defineMessages({
     saveHistoryHint: '對話寫入 Gemini 網頁應用程式的歷史紀錄；修改後帳號重新初始化',
     neonCompat: 'Neon 相容模式',
     neonCompatHint:
-      '一般 Neon 對話卡住或反覆拒答時可試用。僅適用於低思考強度的新對話。對話會寫入網頁版紀錄，若已關閉儲存紀錄，服務會在對話不再接續後嘗試刪除。',
+      '一般 Neon 對話卡住或反覆拒答時可試用。適用於預設檔及帳號支援的低、中、高思考強度的一般新對話。對話會寫入網頁版紀錄，若已關閉儲存紀錄，服務會在對話不再接續後嘗試刪除。',
     carbonCompat: 'Carbon 相容模式',
     carbonCompatHint:
       'Carbon 等待首字過久時可試用。僅適用於低思考強度的一般新對話，仍會核對實際模型。對話會寫入網頁版紀錄，若已關閉儲存紀錄，服務會在對話不再接續後嘗試刪除。',
@@ -429,7 +429,7 @@ export const settingsMessages = defineMessages({
       'Conversations are written to the Gemini web app history; accounts re-initialize on change',
     neonCompat: 'Neon compatibility mode',
     neonCompatHint:
-      'Try this if Neon stalls or repeatedly refuses prompts. Applies only to new standard chats at Low effort. Gemini saves these chats to web history. With history off, the service tries to delete them after the session expires.',
+      'Try this if Neon stalls or repeatedly refuses prompts. Applies to new standard chats at the default effort or any supported level (Low, Medium or High). Gemini saves these chats to web history. With history off, the service tries to delete them after the session expires.',
     carbonCompat: 'Carbon compatibility mode',
     carbonCompatHint:
       'Try this if Carbon is slow to start. Only new standard chats at Low effort are affected. Model verification stays on. Gemini saves these chats to web history. With history off, the service tries to delete them after the session expires.',
@@ -636,7 +636,7 @@ export const settingsMessages = defineMessages({
       '会話を Gemini ウェブアプリの履歴に書き込みます。変更するとアカウントは再初期化されます',
     neonCompat: 'Neon 互換モード',
     neonCompatHint:
-      'Neon が応答を停止したり回答を繰り返し拒否したりする場合にお試しください。思考レベルが低い新規の通常チャットのみが対象です。チャットはウェブ版の履歴に残ります。履歴の保存がオフの場合、セッション終了後に削除を試みます。',
+      'Neon が応答を停止したり回答を繰り返し拒否したりする場合にお試しください。新規の通常チャットで、既定の思考レベルとアカウントが対応する低・中・高の各レベルが対象です。チャットはウェブ版の履歴に残ります。履歴の保存がオフの場合、セッション終了後に削除を試みます。',
     carbonCompat: 'Carbon 互換モード',
     carbonCompatHint:
       'Carbon の応答開始が遅い場合にお試しください。思考レベルが低い新規の通常チャットのみが対象で、モデルの確認は継続します。チャットはウェブ版の履歴に残ります。履歴保存がオフの場合はセッション終了後に削除を試みます。',
@@ -840,7 +840,7 @@ export const settingsMessages = defineMessages({
     saveHistoryHint: '대화를 Gemini 웹 앱 기록에 남깁니다. 변경하면 계정이 다시 초기화됩니다',
     neonCompat: 'Neon 호환 모드',
     neonCompatHint:
-      'Neon이 멈추거나 답변을 반복해서 거부하면 사용해 보세요. 사고 수준이 낮은 새 일반 대화에만 적용됩니다. 웹 기록에 대화가 저장되며 기록 저장을 끄면 세션이 만료된 후 삭제를 시도합니다.',
+      'Neon이 멈추거나 답변을 반복해서 거부하면 사용해 보세요. 새 일반 대화에서 기본값 및 계정이 지원하는 낮음, 중간, 높음 사고 수준에 적용됩니다. 웹 기록에 대화가 저장되며 기록 저장을 끄면 세션이 만료된 후 삭제를 시도합니다.',
     carbonCompat: 'Carbon 호환 모드',
     carbonCompatHint:
       'Carbon의 응답 시작이 느릴 때 사용해 보세요. 사고 수준이 낮은 새 일반 대화에만 적용되며 실제 모델을 계속 확인합니다. 웹 기록에 대화가 저장되며 기록 저장을 끄면 세션이 만료된 후 삭제를 시도합니다.',
@@ -1044,7 +1044,7 @@ export const settingsMessages = defineMessages({
       'Les conversations sont écrites dans l’historique de l’application Web Gemini ; les comptes se réinitialisent après modification',
     neonCompat: 'Mode de compatibilité Neon',
     neonCompatHint:
-      'À essayer si Neon se bloque ou refuse de répondre à plusieurs reprises. Uniquement pour les nouvelles discussions standard à faible effort. Si la conservation est désactivée, le service tente de les supprimer de l’historique Web après expiration de la session.',
+      'À essayer si Neon se bloque ou refuse de répondre à plusieurs reprises. Pour les nouvelles discussions standard, au niveau par défaut ou à tout niveau pris en charge (faible, moyen ou élevé). Si la conservation est désactivée, le service tente de les supprimer de l’historique Web après expiration de la session.',
     carbonCompat: 'Mode de compatibilité Carbon',
     carbonCompatHint:
       'À essayer si Carbon tarde à répondre. Seules les nouvelles discussions standard à faible effort sont concernées. Le modèle reste vérifié. Si la conservation est désactivée, le service tente de supprimer ces discussions de l’historique Web après expiration de la session.',
@@ -1254,7 +1254,7 @@ export const settingsMessages = defineMessages({
       'Unterhaltungen werden im Verlauf der Gemini Web-App gespeichert; Konten werden nach einer Änderung neu initialisiert',
     neonCompat: 'Neon-Kompatibilitätsmodus',
     neonCompatHint:
-      'Für den Fall, dass Neon hängen bleibt oder wiederholt Antworten verweigert. Gilt nur für neue Standardchats mit niedriger Denkstufe. Gemini speichert die Chats im Webverlauf. Bei ausgeschaltetem Verlauf versucht der Dienst nach Sitzungsende, sie zu löschen.',
+      'Für den Fall, dass Neon hängen bleibt oder wiederholt Antworten verweigert. Gilt für neue Standardchats mit der Voreinstellung und den unterstützten Denkstufen Niedrig, Mittel und Hoch. Gemini speichert die Chats im Webverlauf. Bei ausgeschaltetem Verlauf versucht der Dienst nach Sitzungsende, sie zu löschen.',
     carbonCompat: 'Carbon-Kompatibilitätsmodus',
     carbonCompatHint:
       'Für langsame Antwortstarts bei Carbon. Nur für neue Standardchats mit niedriger Denkstufe. Die Modellprüfung bleibt aktiv. Gemini speichert die Chats im Webverlauf. Bei ausgeschaltetem Verlauf versucht der Dienst nach Sitzungsende, sie zu löschen.',

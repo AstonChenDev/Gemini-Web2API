@@ -1,6 +1,9 @@
 package gemini
 
-import "sync/atomic"
+import (
+	"slices"
+	"sync/atomic"
+)
 
 // chatCompat 是本轮普通对话使用的兼容参数。保留原有模型、思考强度与 Feature，
 // 让响应继续通过同一套模型校验、失败检测和会话清理逻辑。
@@ -24,8 +27,8 @@ func SetCarbonCompat(enabled bool) {
 	carbonCompat.Store(enabled)
 }
 
-// chatCompatibility 只对已登录账号的普通低档新对话生效。先检查原始思考档位，
-// 再检查目录实际可用的档位，避免账号只提供 Low 时误把高档请求送往兼容模式。
+// chatCompatibility 仅处理登录账号的普通新对话。Neon 可使用同档兼容参数，
+// Carbon 仍限默认档和 Low。只检查当前账号的目录，不改写请求的思考强度。
 func (c *Client) chatCompatibility(catalog ModelCatalog, model Model, request GenerateRequest) chatCompat {
 	var mode chatCompat
 	switch {
@@ -37,16 +40,26 @@ func (c *Client) chatCompatibility(catalog ModelCatalog, model Model, request Ge
 		return compatOff
 	}
 	if c.guest || request.Feature != 0 || request.FormatOption != 0 || request.Gem != "" || request.ClientTools ||
-		request.Branch || request.Conversation.Snapshot().CID != "" ||
-		(request.ThinkingLevel != 0 && request.ThinkingLevel != ThinkingLow) {
-		return compatOff
-	}
-	if level := model.thinkingLevel(request.ThinkingLevel); level != 0 && level != ThinkingLow {
+		request.Branch || request.Conversation.Snapshot().CID != "" {
 		return compatOff
 	}
 	task, err := catalog.Resolve(model.ID + "-task")
 	if err != nil || task.Feature != FeatureTask || task.Hash != model.Hash || task.Mode != model.Mode ||
 		task.Variant != model.Variant || task.thinkingLevel(ThinkingLow) != ThinkingLow {
+		return compatOff
+	}
+	switch level := request.ThinkingLevel; level {
+	case 0, ThinkingLow:
+		if model.thinkingLevel(ThinkingLow) != ThinkingLow {
+			return compatOff
+		}
+	case ThinkingMedium, ThinkingHigh:
+		// 兼容请求仍使用普通 Neon。部分账号的 Task 目录只列出标准档，
+		// 思考强度按普通模型的目录核对，避免把中高档替换为 Task 默认档。
+		if mode != compatNeon || !slices.Contains(model.ThinkingLevels, level) {
+			return compatOff
+		}
+	default:
 		return compatOff
 	}
 	return mode

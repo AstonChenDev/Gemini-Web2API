@@ -19,7 +19,6 @@ func compatCatalog(mode chatCompat) (ModelCatalog, Model) {
 	task := m
 	task.ID += "-task"
 	task.Feature = FeatureTask
-	task.ThinkingLevels = []ThinkingLevel{ThinkingLow}
 	catalog.add(task)
 	return catalog, m
 }
@@ -45,8 +44,8 @@ func TestChatCompatScope(t *testing.T) {
 				t.Fatalf("both enabled: got %v, want %v", got, mode)
 			}
 			for name, req := range map[string]GenerateRequest{
-				"medium": {ThinkingLevel: ThinkingMedium}, "high": {ThinkingLevel: ThinkingHigh},
-				"tools": {ClientTools: true}, "image": {Feature: FeatureImage}, "task": {Feature: FeatureTask},
+				"unknown level": {ThinkingLevel: ThinkingLevel(99)},
+				"tools":         {ClientTools: true}, "image": {Feature: FeatureImage}, "task": {Feature: FeatureTask},
 				"gem": {Gem: "gem-id"}, "branch": {Branch: true}, "format": {FormatOption: 64},
 				"continuation": {Conversation: NewConversationStateFrom(ConversationSnapshot{CID: "existing"})},
 			} {
@@ -62,6 +61,23 @@ func TestChatCompatScope(t *testing.T) {
 			}
 			if c.chatCompatibility(ModelCatalog{}, m, GenerateRequest{}) != compatOff {
 				t.Error("missing task access")
+			}
+			for _, level := range []ThinkingLevel{ThinkingMedium, ThinkingHigh} {
+				req := GenerateRequest{ThinkingLevel: level}
+				want := compatOff
+				if mode == compatNeon {
+					want = compatNeon
+				}
+				if got := c.chatCompatibility(catalog, m, req); got != want {
+					t.Errorf("level %s: got %v, want %v", level, got, want)
+				}
+				for _, unavailable := range [][]ThinkingLevel{nil, {ThinkingLow}} {
+					limited := m
+					limited.ThinkingLevels = unavailable
+					if c.chatCompatibility(catalog, limited, req) != compatOff {
+						t.Errorf("missing chat level %s", level)
+					}
+				}
 			}
 			catalog.models[1].ThinkingLevels = []ThinkingLevel{ThinkingHigh}
 			if c.chatCompatibility(catalog, m, GenerateRequest{}) != compatOff {
@@ -97,8 +113,14 @@ func testChatCompatStream(t *testing.T, mode chatCompat) {
 		{"disabled", false, 0, false, nil},
 		{"default", true, 0, true, nil},
 		{"low", true, ThinkingLow, true, nil},
-		{"high", true, ThinkingHigh, false, nil},
-		{"medium", true, ThinkingMedium, false, nil},
+		{"high", true, ThinkingHigh, mode == compatNeon, nil},
+		{"medium", true, ThinkingMedium, mode == compatNeon, nil},
+		{"medium disabled", false, ThinkingMedium, false, nil},
+		{"high disabled", false, ThinkingHigh, false, nil},
+		{"task low only medium", true, ThinkingMedium, mode == compatNeon, nil},
+		{"task low only high", true, ThinkingHigh, mode == compatNeon, nil},
+		{"medium downgrade", true, ThinkingMedium, mode == compatNeon, ErrModelMismatch},
+		{"high downgrade", true, ThinkingHigh, mode == compatNeon, ErrModelMismatch},
 		{"only low", true, ThinkingHigh, false, nil},
 		{"failure", true, ThinkingLow, true, ErrUpstreamFailureText},
 		{"downgrade", true, ThinkingLow, true, ErrModelMismatch},
@@ -120,6 +142,9 @@ func testChatCompatStream(t *testing.T, mode chatCompat) {
 			if tc.name == "only low" {
 				m.ThinkingLevels = []ThinkingLevel{ThinkingLow}
 				catalog.models[0] = m
+			}
+			if strings.HasPrefix(tc.name, "task low only") {
+				catalog.models[1].ThinkingLevels = []ThinkingLevel{ThinkingLow}
 			}
 			c.bootstrap = &Bootstrap{Catalog: catalog, Language: "en", AccountTier: AccountTier{Tier: "pro", TierCode: 2}}
 			stub := &telemetryStubClient{HttpClient: c.httpClient, sendDone: make(chan struct{}), editReply: func(root []any) {

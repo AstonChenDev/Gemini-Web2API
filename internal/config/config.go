@@ -55,7 +55,7 @@ type Config struct {
 	// HiddenModels 是在公开 API 中关闭的模型 ID 或 predefined-gems 列表
 	HiddenModels []string
 	SaveHistory  bool
-	// NeonCompat 为新建的低思考强度 Neon 对话启用兼容模式
+	// NeonCompat 为普通 Neon 新对话的默认、低、中、高思考档启用兼容模式
 	NeonCompat bool
 	// CarbonCompat 为新建的低思考强度 Carbon 对话启用兼容模式
 	CarbonCompat bool
