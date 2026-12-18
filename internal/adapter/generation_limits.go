@@ -34,7 +34,13 @@ func limitsForModel(model string) generationLimits {
 		regenerations: 3,
 	}
 	byModel, _ := modelGenerationLimits.Load().(map[string]config.GenerationLimits)
-	override := byModel[gemini.CanonicalModelID(model)]
+	var override config.GenerationLimits
+	for _, id := range gemini.ModelPolicyKeys(model) {
+		if value, ok := byModel[id]; ok {
+			override = value
+			break
+		}
+	}
 	if override.FirstEventTimeout != nil {
 		limits.firstEvent = time.Duration(*override.FirstEventTimeout) * time.Second
 	}

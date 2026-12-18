@@ -18,6 +18,8 @@ type CatalogEntry struct {
 	ID        string `json:"id"`
 	Hash      string `json:"hash,omitempty"`
 	Alternate string `json:"alternate,omitempty"`
+	// Original 记录本账号在同一位置、同一 hash 下首次观察到的名称。
+	Original string `json:"original,omitempty"`
 }
 
 // AccountCatalog 是账号最近一次读取的目录：层级、各位置键上的公开 ID 与上锁的公开 ID
@@ -80,6 +82,74 @@ func CanonicalModelID(value string) string {
 		return rename.Current
 	}
 	return id
+}
+
+// 已知改名用于没有历史目录的新安装。之后的改名由 observeCatalog 按位置和 hash 识别。
+var chatRenames = map[string]string{
+	"gemini-4-neon":   "gemini-neon",
+	"gemini-4-carbon": "gemini-carbon",
+}
+
+// ModelPolicyKeys 在同一份目录快照中查找策略名。当前名优先，其余历史名
+// 按字典序打破冲突。只用于配置查找，不改变实际路由或账号的模型校验。
+func ModelPolicyKeys(value string) []string {
+	id := NormalizeModelID(value)
+	modelNames.RLock()
+	defer modelNames.RUnlock()
+	// 不同账号的同名模型可能有不同 hash，历史记录不一定被折叠成一步。
+	// 这里只归并策略名，模型选择仍由账号目录核验。限制步数以防异常循环。
+	current := func(name string) string {
+		for n := 0; n <= len(modelNames.renames)+len(chatRenames); n++ {
+			if r, ok := modelNames.renames[name]; ok {
+				name = r.Current
+			} else if next, ok := chatRenames[name]; ok {
+				if r, reversed := modelNames.renames[next]; reversed && r.Current == name {
+					break
+				}
+				name = next
+			} else {
+				break
+			}
+		}
+		return name
+	}
+	target := current(id)
+	keys := []string{target}
+	for old := range modelNames.renames {
+		if old != target && current(old) == target {
+			keys = append(keys, old)
+		}
+	}
+	for old := range chatRenames {
+		if _, seen := modelNames.renames[old]; !seen && old != target && current(old) == target {
+			keys = append(keys, old)
+		}
+	}
+	slices.Sort(keys[1:])
+	return keys
+}
+
+// matchesChatName 只接受已知名称，或同一 hash 的目录改名。不能仅凭 mode
+// 识别模型，否则后续占用相同位置的其他模型也可能收到兼容参数。
+func (m Model) matchesChatName(account, original string) bool {
+	for _, name := range []string{original, chatRenames[original]} {
+		if name == m.ID {
+			return true
+		}
+		if r, ok := renamedModel(name); ok && r.Current == m.ID && r.Hash != "" && r.Hash == m.Hash {
+			return true
+		}
+	}
+	// 全局改名表每个旧名只保存一个 hash，其他批次使用本账号的连续记录。
+	modelNames.RLock()
+	defer modelNames.RUnlock()
+	for _, entry := range modelNames.catalogs[account].Entries {
+		if entry.ID == m.ID && entry.Position == m.Position && entry.Hash != "" && entry.Hash == m.Hash &&
+			(entry.Original == original || entry.Original == chatRenames[original]) {
+			return true
+		}
+	}
+	return false
 }
 
 // renamedModel 返回旧 ID 改名后的当前 ID 与模型 hash
@@ -161,16 +231,24 @@ func observeCatalog(accountID, tier string, catalog ModelCatalog) {
 			if next.ID == entry.ID {
 				if entry.Hash != "" && entry.Hash == next.Hash {
 					current.Entries[index].Alternate = entry.Alternate
+					current.Entries[index].Original = entry.Original
 				}
 				continue
 			}
 			if entry.Hash == "" || next.Hash == "" || entry.Hash != next.Hash {
 				continue
 			}
+			if ids[entry.ID] || previousIDs[next.ID] {
+				continue
+			}
+			current.Entries[index].Original = entry.Original
+			if entry.Original == "" {
+				current.Entries[index].Original = entry.ID
+			}
 			existing := modelNames.renames[entry.ID]
 			reverse := modelNames.renames[next.ID]
 			switch {
-			case ids[entry.ID] || previousIDs[next.ID] || existing.Current == next.ID && existing.Hash == next.Hash:
+			case existing.Current == next.ID && existing.Hash == next.Hash:
 				continue
 			case reverse.Current == entry.ID && reverse.Hash == next.Hash:
 				current.Entries[index].Alternate = entry.ID

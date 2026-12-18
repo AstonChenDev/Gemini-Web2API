@@ -4,17 +4,21 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 )
 
-func compatCatalog(mode chatCompat, neonID string) (ModelCatalog, Model) {
-	m := Model{ID: neonID, DisplayName: "4 Neon", Hash: "neon", Mode: 3}
-	if neonID == "gemini-neon" {
+func compatCatalog(mode chatCompat, id string) (ModelCatalog, Model) {
+	m := Model{ID: id, DisplayName: "4 Neon", Hash: "neon", Mode: 3}
+	if id == "gemini-neon" {
 		m.DisplayName = "Neon"
 	}
 	if mode == compatCarbon {
 		m = Model{ID: "gemini-4-carbon", DisplayName: "4 Carbon", Hash: "carbon", Mode: 8}
+		if id == "gemini-carbon" {
+			m.ID, m.DisplayName = id, "Carbon"
+		}
 	}
 	m.ThinkingLevels = []ThinkingLevel{ThinkingLow, ThinkingMedium, ThinkingHigh}
 	catalog := ModelCatalog{lookup: make(map[string]int), personalIntelligence: true}
@@ -104,11 +108,15 @@ func TestNeonCompatStream(t *testing.T) {
 }
 
 func TestCarbonCompatStream(t *testing.T) {
-	testChatCompatStream(t, compatCarbon, "")
+	for _, id := range []string{"gemini-4-carbon", "gemini-carbon"} {
+		t.Run(id, func(t *testing.T) {
+			testChatCompatStream(t, compatCarbon, id)
+		})
+	}
 }
 
 // testChatCompatStream 经真实的载荷构造、WebChannel 解码和模型守卫校验两种模式。
-func testChatCompatStream(t *testing.T, mode chatCompat, neonID string) {
+func testChatCompatStream(t *testing.T, mode chatCompat, id string) {
 	t.Helper()
 	for _, tc := range []struct {
 		name       string
@@ -145,7 +153,7 @@ func testChatCompatStream(t *testing.T, mode chatCompat, neonID string) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			catalog, m := compatCatalog(mode, neonID)
+			catalog, m := compatCatalog(mode, id)
 			if tc.name == "only low" {
 				m.ThinkingLevels = []ThinkingLevel{ThinkingLow}
 				catalog.models[0] = m
@@ -233,5 +241,73 @@ func testChatCompatStream(t *testing.T, mode chatCompat, neonID string) {
 				}
 			}
 		})
+	}
+}
+
+// 测试实际目录观察和多次改名，避免只测试预设别名。
+func TestChatCompatCatalogRenames(t *testing.T) {
+	setCompatForTest(t, true, true)
+	modelNames.Lock()
+	oldRenames, oldCatalogs, oldStore := modelNames.renames, modelNames.catalogs, modelNames.store
+	modelNames.renames, modelNames.catalogs, modelNames.store = nil, nil, nil
+	modelNames.Unlock()
+	t.Cleanup(func() {
+		modelNames.Lock()
+		modelNames.renames, modelNames.catalogs, modelNames.store = oldRenames, oldCatalogs, oldStore
+		modelNames.Unlock()
+	})
+	for _, tc := range []struct {
+		mode chatCompat
+		name string
+		num  int
+	}{{compatNeon, "neon", 3}, {compatCarbon, "carbon", 8}} {
+		legacy, current := "gemini-4-"+tc.name, "gemini-"+tc.name
+		for _, id := range []string{legacy, current, "new-" + tc.name, "next-" + tc.name} {
+			m := Model{ID: id, Mode: tc.num, Position: "chat/" + tc.name, Hash: tc.name, ThinkingLevels: []ThinkingLevel{ThinkingLow, ThinkingMedium, ThinkingHigh}}
+			cat := ModelCatalog{lookup: make(map[string]int)}
+			cat.add(m)
+			task := m
+			task.ID += "-task"
+			task.Position = "task/" + tc.name
+			task.Feature = FeatureTask
+			cat.add(task)
+			check := func(want chatCompat) {
+				t.Helper()
+				got := (&Client{accountID: tc.name}).chatCompatibility(cat, m, GenerateRequest{ThinkingLevel: ThinkingLow})
+				if got != want {
+					t.Fatalf("%s: got mode %v, want %v", id, got, want)
+				}
+			}
+			if id != legacy && id != current {
+				check(compatOff)
+			}
+			observeCatalog(tc.name, "pro", cat)
+			check(tc.mode)
+			if id == legacy {
+				continue
+			}
+			resolved, err := cat.Resolve(legacy)
+			if err != nil || resolved.ID != id {
+				t.Fatalf("resolve %s: %s, %v", legacy, resolved.ID, err)
+			}
+			for _, key := range []string{legacy, current, id} {
+				keys := ModelPolicyKeys(key)
+				if keys[0] != id || !slices.Contains(keys, legacy) || !slices.Contains(keys, current) {
+					t.Fatalf("%s: %v", key, keys)
+				}
+			}
+			if id != current {
+				// 另一个账号用不同 hash 观察到同一次改名，并刷新全局记录。
+				other := ModelCatalog{models: []Model{{ID: current, Hash: "other", Position: m.Position}}}
+				observeCatalog("other-"+tc.name, "pro", other)
+				other.models[0].ID = id
+				observeCatalog("other-"+tc.name, "pro", other)
+				observeCatalog(tc.name, "pro", cat)
+				check(tc.mode)
+				m.Hash = "unrelated"
+				cat.models[1].Hash = m.Hash
+				check(compatOff)
+			}
+		}
 	}
 }

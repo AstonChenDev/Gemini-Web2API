@@ -32,10 +32,9 @@ func SetCarbonCompat(enabled bool) {
 func (c *Client) chatCompatibility(catalog ModelCatalog, model Model, request GenerateRequest) chatCompat {
 	var mode chatCompat
 	switch {
-	// 账号目录会陆续从 4 Neon 改为 Neon，解析旧别名后拿到的是当前目录 ID。
-	case (model.ID == "gemini-4-neon" || model.ID == "gemini-neon") && model.Mode == 3 && neonCompat.Load():
+	case model.Mode == 3 && neonCompat.Load() && model.matchesChatName(c.accountID, "gemini-4-neon"):
 		mode = compatNeon
-	case model.ID == "gemini-4-carbon" && model.Mode == 8 && carbonCompat.Load():
+	case model.Mode == 8 && carbonCompat.Load() && model.matchesChatName(c.accountID, "gemini-4-carbon"):
 		mode = compatCarbon
 	default:
 		return compatOff

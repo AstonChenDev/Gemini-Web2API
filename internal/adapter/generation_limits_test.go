@@ -262,3 +262,64 @@ func TestGenerationCompletionAndCancellation(t *testing.T) {
 		})
 	}
 }
+
+type policyRenameStore map[string]gemini.ModelRename
+
+func (r policyRenameStore) LoadModelNames() (map[string]gemini.ModelRename, map[string]gemini.AccountCatalog, error) {
+	return r, nil, nil
+}
+
+func (policyRenameStore) SaveModelNames(string, gemini.AccountCatalog, map[string]gemini.ModelRename) error {
+	return nil
+}
+
+func TestLimitsAfterCatalogRename(t *testing.T) {
+	prevEvent, prevSwitches := firstEventTimeout.Load(), accountSwitches.Load()
+	t.Cleanup(func() { firstEventTimeout.Store(prevEvent); accountSwitches.Store(prevSwitches) })
+	SetFirstEventTimeout(9 * time.Second)
+	SetAccountSwitches(3)
+	neon := installTestLimits(t)
+	if got := limitsForModel("models/gemini-neon"); got != neon || got.firstText != 180*time.Second {
+		t.Fatalf("cold start: %+v", got)
+	}
+	// 先装载策略，再更新目录，下一轮请求应立即使用原有配置。
+	previous := policyRenameStore(gemini.ModelRenames())
+	if err := gemini.LoadModelNames(policyRenameStore{
+		"gemini-neon": {Current: "future-neon", Hash: "n"},
+		"older":       {Current: "future", Hash: "m"},
+		"old":         {Current: "future", Hash: "m"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := gemini.LoadModelNames(previous); err != nil {
+			t.Error(err)
+		}
+	})
+	for _, id := range []string{"gemini-4-neon", "gemini-neon", "google/future-neon[1m]"} {
+		if got := limitsForModel(id); got != neon {
+			t.Fatalf("%s: %+v", id, got)
+		}
+	}
+	limits := map[string]config.GenerationLimits{
+		"old": {FirstTextTimeout: 20}, "older": {FirstTextTimeout: 40},
+		"gemini-carbon": {StreamIdleTimeout: 12},
+	}
+	SetModelGenerationLimits(limits)
+	if got := limitsForModel("gemini-4-carbon"); got.idle != 12*time.Second {
+		t.Fatal(got)
+	}
+	for _, id := range []string{"future", "older", "old"} {
+		if got := limitsForModel(id); got.firstText != 20*time.Second || got.firstEvent != 9*time.Second || got.switches != 3 {
+			t.Fatalf("%s: %+v", id, got)
+		}
+	}
+	limits["future"] = config.GenerationLimits{FirstTextTimeout: 55}
+	SetModelGenerationLimits(limits)
+	if got := limitsForModel("old"); got.firstText != 55*time.Second {
+		t.Fatal(got)
+	}
+	if got := limitsForModel("future-task"); got.firstText != 0 {
+		t.Fatal(got)
+	}
+}
