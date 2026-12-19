@@ -75,23 +75,28 @@ func NormalizeModelID(value string) string {
 	return strings.TrimPrefix(value, "google/")
 }
 
-// CanonicalModelID 返回规范化后的模型 ID，有改名记录时为改名后的当前 ID
+// CanonicalModelID 返回规范化后的模型 ID，有改名记录或已知改名时为改名后的当前 ID
 func CanonicalModelID(value string) string {
-	id := NormalizeModelID(value)
-	if rename, ok := renamedModel(id); ok {
-		return rename.Current
-	}
-	return id
+	return ModelPolicyKeys(value)[0]
 }
 
 // 已知改名用于没有历史目录的新安装。之后的改名由 observeCatalog 按位置和 hash 识别。
 var chatRenames = map[string]string{
-	"gemini-4-neon":   "gemini-neon",
-	"gemini-4-carbon": "gemini-carbon",
+	"gemini-4-neon":        "gemini-neon",
+	"gemini-4-neon-task":   "gemini-neon-task",
+	"gemini-4-carbon":      "gemini-carbon",
+	"gemini-4-carbon-task": "gemini-carbon-task",
+}
+
+// KnownModelRenames 返回没有历史目录时也能识别的模型改名副本。
+func KnownModelRenames() map[string]string {
+	modelNames.RLock()
+	defer modelNames.RUnlock()
+	return maps.Clone(chatRenames)
 }
 
 // ModelPolicyKeys 在同一份目录快照中查找策略名。当前名优先，其余历史名
-// 按字典序打破冲突。只用于配置查找，不改变实际路由或账号的模型校验。
+// 按字典序打破冲突，用于配置匹配、模型解析和模型目录别名。
 func ModelPolicyKeys(value string) []string {
 	id := NormalizeModelID(value)
 	modelNames.RLock()
@@ -127,6 +132,23 @@ func ModelPolicyKeys(value string) []string {
 	}
 	slices.Sort(keys[1:])
 	return keys
+}
+
+// ModelPolicyMatch 判断两个模型 ID 是否属于同一个当前模型或改名前的策略名。
+func ModelPolicyMatch(left, right string) bool {
+	leftKeys, rightKeys := ModelPolicyKeys(left), ModelPolicyKeys(right)
+	for _, key := range leftKeys {
+		if slices.Contains(rightKeys, key) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsKnownModelAlias 判断两个模型 ID 是否是已知改名前后的名称，不包含需要目录 hash 校验的动态改名。
+func IsKnownModelAlias(left, right string) bool {
+	left, right = NormalizeModelID(left), NormalizeModelID(right)
+	return chatRenames[left] == right || chatRenames[right] == left
 }
 
 // matchesChatName 只接受已知名称，或同一 hash 的目录改名。不能仅凭 mode

@@ -10,7 +10,7 @@ import (
 func TestLoadGenerationLimits(t *testing.T) {
 	t.Setenv("MODEL_GENERATION_LIMITS", "")
 	defaults := Load().ModelGenerationLimits
-	neon, ok := defaults["gemini-4-neon"]
+	neon, ok := defaults["gemini-neon"]
 	if !ok || len(defaults) != 1 || neon.FirstEventTimeout == nil || *neon.FirstEventTimeout != 60 ||
 		neon.FirstTextTimeout != 180 || neon.StreamIdleTimeout != 120 ||
 		neon.MaxAccountSwitches == nil || *neon.MaxAccountSwitches != 0 ||
@@ -44,7 +44,7 @@ func TestInvalidGenerationLimits(t *testing.T) {
 		t.Setenv("MODEL_GENERATION_LIMITS", raw)
 		cfg := Load()
 		if !slices.ContainsFunc(cfg.Invalid, func(v InvalidValue) bool { return v.Key == "MODEL_GENERATION_LIMITS" }) ||
-			len(cfg.ModelGenerationLimits) != 1 || cfg.ModelGenerationLimits["gemini-4-neon"].FirstTextTimeout != 180 {
+			len(cfg.ModelGenerationLimits) != 1 || cfg.ModelGenerationLimits["gemini-neon"].FirstTextTimeout != 180 {
 			t.Errorf("配置 %s 应提示错误并整体回退", raw)
 		}
 	}

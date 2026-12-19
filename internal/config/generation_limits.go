@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-const defaultModelGenerationLimits = `{"gemini-4-neon":{"first_event_timeout":60,"first_text_timeout":180,"stream_idle_timeout":120,"max_account_switches":0,"max_regenerations":0}}`
+const defaultModelGenerationLimits = `{"gemini-neon":{"first_event_timeout":60,"first_text_timeout":180,"stream_idle_timeout":120,"max_account_switches":0,"max_regenerations":0}}`
 
 // GenerationLimits 是单个模型的生成策略。超时单位为秒，0 关闭该项。
 // 带全局默认值的字段用指针区分“沿用默认值”和“明确设为零”。

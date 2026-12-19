@@ -46,14 +46,14 @@ func TestModelLimitsSettings(t *testing.T) {
 		}
 		return view
 	}
-	const neon = "gemini-4-neon"
+	const neon, legacyNeon = "gemini-neon", "gemini-4-neon"
 	if request("GET", "", 200).ModelGenerationLimits[neon].FirstTextTimeout != 180 {
 		t.Fatal("未返回默认模型策略")
 	}
 	const body = `{"model_generation_limits":{"gemini-4-neon":{"first_event_timeout":0,"first_text_timeout":91,"stream_idle_timeout":46,"max_account_switches":1,"max_regenerations":0},"other":{"first_text_timeout":31}}}`
 	request("PUT", body, http.StatusForbidden)
 	view := request("PUT", body, 200)
-	limits := view.ModelGenerationLimits[neon]
+	limits := view.ModelGenerationLimits[legacyNeon]
 	if view.RestartRequired || len(applied) != 1 || !reflect.DeepEqual(view.ModelGenerationLimits, applied[0].ModelGenerationLimits) ||
 		limits.FirstEventTimeout == nil || *limits.FirstEventTimeout != 0 || limits.FirstTextTimeout != 91 || limits.StreamIdleTimeout != 46 ||
 		limits.MaxAccountSwitches == nil || *limits.MaxAccountSwitches != 1 || limits.MaxRegenerations == nil || *limits.MaxRegenerations != 0 ||

@@ -180,7 +180,7 @@ API 响应 ◄── 协议投影 ◄── 规范事件 ◄── 流式解码
 | `thinkingLevels` | Chat 模式下可选的思考强度 |
 | `position` | 位置键：Chat 模型为 `chat/<mode>`，策略变体为 `chat/<mode>/<变体键>`，Task 为 `task/...`，官网工具为 `tool/<功能编号>`；官网改名时不变 |
 
-公开模型 ID 由型号名规范化得到，例如 `4 Hydrogen` 生成 `gemini-4-hydrogen`、`4 Carbon` 生成 `gemini-4-carbon`；官网菜单的用途说明（如 Adapts to your needs、Deeper analysis）只作为 `description`。官网更新显示名后，读取的新目录直接生成对应 ID；各账号可以同时处于不同模型版本。
+公开模型 ID 由型号名规范化得到，例如 `4 Hydrogen` 生成 `gemini-4-hydrogen`、`Neon` 生成 `gemini-neon`、`Carbon` 生成 `gemini-carbon`；官网菜单的用途说明（如 Adapts to your needs、Deeper analysis）只作为 `description`。官网更新显示名后，读取的新目录直接生成对应 ID；各账号可以同时处于不同模型版本。Neon 和 Carbon 的历史 ID `gemini-4-neon`、`gemini-4-carbon` 及对应 Task ID 保留为兼容别名。
 
 账号每次读完目录（启动、重读与访客会话重读）都与该账号上次同层级的目录按位置键比较，记录改名：
 
@@ -203,7 +203,7 @@ API 响应 ◄── 协议投影 ◄── 规范事件 ◄── 流式解码
 - **范围**：隐藏的模型不出现在 `/v1/models` 与 `/v1beta/models`；`MODEL_MAPPING` 别名与改名前的旧 ID 跟随目标模型隐藏
 - **设置**：管理端模型页逐个模型切换开放状态，即时写回 `.env` 并生效
 
-`/v1/models` 另列出 `gemini-default` 与改名前的旧 ID，旧 ID 以 `alias_of` 写明当前 ID；`MODEL_ACCOUNTS` 与 `FIRST_EVENT_HEDGE_MODELS` 按当前 ID 匹配，请求用量按当前 ID 的单价计价。模型是否存在按全部账号与访客会话已读取的目录判断：
+`/v1/models` 另列出 `gemini-default` 与改名前的旧 ID，旧 ID 以 `alias_of` 写明当前 ID；`MODEL_ACCOUNTS`、`FIRST_EVENT_HEDGE_MODELS` 与 `MODEL_GENERATION_LIMITS` 按当前 ID 匹配，新旧 ID 均可使用，请求用量按当前 ID 的单价计价。模型是否存在按全部账号与访客会话已读取的目录判断：
 
 | 情况 | 模型列表 | 生成请求 |
 | --- | --- | --- |
@@ -262,9 +262,9 @@ payload[24] = ["neon_launch_ultra_mode_quota_ultra_policy",[
 ]]
 ```
 
-服务以英文读取目录，该目录公开 `gemini-auto`、`gemini-4-hydrogen`（默认）、`gemini-4-neon`、`gemini-4-carbon` 与 `gemini-4-hydrogen-task`、`gemini-4-neon-task`、`gemini-4-carbon-task`。
+服务以英文读取目录，该目录公开 `gemini-auto`、`gemini-4-hydrogen`（默认）、`gemini-neon`、`gemini-carbon` 与 `gemini-4-hydrogen-task`、`gemini-neon-task`、`gemini-carbon-task`。历史名称 `gemini-4-neon`、`gemini-4-carbon` 及对应 Task ID 作为兼容别名保留。
 
-免费账号目录只有一行 `cf41b0e0dd7d53e5`（mode `6`，标题 `Auto`、副标题 `Adapts to your needs`），公开 ID 为 `gemini-auto`；策略 `launch_free_policy` 中 4 Hydrogen、4 Neon 与 4 Carbon 的 Chat 项都带升级入口（如 `[1,"gemini-4-neon"]`），不进入目录。访客目录同样只有一行 `cf41b0e0dd7d53e5`（mode `6`，`Auto`），策略 `neon_launch_signed_out_policy` 各项没有 `SURFACE`。
+免费账号目录只有一行 `cf41b0e0dd7d53e5`（mode `6`，标题 `Auto`、副标题 `Adapts to your needs`），公开 ID 为 `gemini-auto`；策略 `launch_free_policy` 中 Hydrogen、Neon 与 Carbon 的 Chat 项都带升级入口（如 `[1,"gemini-neon"]`），不进入目录。访客目录同样只有一行 `cf41b0e0dd7d53e5`（mode `6`，`Auto`），策略 `neon_launch_signed_out_policy` 各项没有 `SURFACE`。
 
 `payload[14]` 为账号状态码，正常的登录账号为 `null`（即 `1000`），访客会话为 `1016`。登录账号的状态码在初始化与重读时按下表处理：
 
@@ -1003,8 +1003,8 @@ sec-fetch-dest, sec-fetch-storage-access, referer, accept-encoding, accept-langu
 - **Temporary Chat 与普通会话**：`GEMINI_SAVE_HISTORY=false` 时使用 Temporary Chat。登录账号带客户端工具定义、符合下述 Neon 或 Carbon 兼容条件或使用 Task、Deep Research、视频、音乐与 GIF 模型的请求使用普通会话，续接这些普通会话的请求即使不带工具定义或换用普通模型也使用普通会话；这些普通会话不写入账本库的会话表，生成结束后从账号历史删除，见 [Task](#task) 的“不保存历史时的清理”
 - **Neon 与 Carbon 兼容模式**沿用 WebChannel 和账号动态模型目录。两个开关默认关闭，独立生效。登录账号必须同时具备普通对话和 Task 目录项，两项的 hash、mode、变体必须一致，Task 需可用标准档。仅普通新对话适用。已有会话、分支、客户端工具、Gem 和显式功能请求不变。
 - 两种兼容模式都使用普通会话，模型头第 7 槽为 0，`inner[45]` 留空，有 Personal Intelligence 开关时写入 `inner[67]=0`。保留普通模型 ID 及原有模型校验，不执行显式 Task 的首次使用确认。上游返回 Hydrogen 时仍按模型不匹配处理，缺少模型标识时不放行正文。
-- `GEMINI_NEON_COMPAT=true` 时，`gemini-4-neon`（mode 3）写入 `inner[49]=40`，不设置 `inner[83]`。默认档和 Low 沿用原规则。请求 Medium、High 时按该账号的普通 Neon 目录核对原始档位。即使 Task 只列出标准档，扩展头第 15 槽和 `inner[80]` 仍使用普通 Neon 的档位编号（Medium 为 4，High 为 2）。普通目录未列出请求档位时沿用非兼容流程。实际返回档位以官网响应为准。
-- `GEMINI_CARBON_COMPAT=true` 时，`gemini-4-carbon`（mode 8）仅在默认档和 Low 使用 gemini-web2api-go 的 Carbon 参数。在基础载荷生成后将 `inner[6]` 设为 `[1]`，`inner[30]` 设为 `[]`，`inner[49]` 设为 `40`，`inner[68]` 设为 `2`，第 83、91、96、98 槽均设为 `1`。第 79 槽仍为 `8`。
+- `GEMINI_NEON_COMPAT=true` 时，`gemini-neon`（兼容旧名 `gemini-4-neon`，mode 3）写入 `inner[49]=40`，不设置 `inner[83]`。默认档和 Low 沿用原规则。请求 Medium、High 时按该账号的普通 Neon 目录核对原始档位。即使 Task 只列出标准档，扩展头第 15 槽和 `inner[80]` 仍使用普通 Neon 的档位编号（Medium 为 4，High 为 2）。普通目录未列出请求档位时沿用非兼容流程。实际返回档位以官网响应为准。
+- `GEMINI_CARBON_COMPAT=true` 时，`gemini-carbon`（兼容旧名 `gemini-4-carbon`，mode 8）仅在默认档和 Low 使用 gemini-web2api-go 的 Carbon 参数。在基础载荷生成后将 `inner[6]` 设为 `[1]`，`inner[30]` 设为 `[]`，`inner[49]` 设为 `40`，`inner[68]` 设为 `2`，第 83、91、96、98 槽均设为 `1`。第 79 槽仍为 `8`。
 - **显式 session**：`GEMINI_CONTINUE_SESSION=true` 时，显式网页 session 保存三元组与续接令牌并固定到产生它的账号
 - **按历史续接的会话键**：`GEMINI_CONTINUE_SESSION=true` 时，不带 session 的 Chat、Anthropic Messages、Responses 与 Gemini `generateContent`、`streamGenerateContent` 请求以 system（Gemini 为 `systemInstruction`）、提示词中发送的函数定义（`tool_choice` 为 `none` 时不发送）、响应 JSON Schema 与最后一个 assistant 轮（Gemini 为 model 轮）及之前的消息计算会话键。该键由本服务上一轮回答登记且所属账号有空闲请求槽时续接该网页 session，只发送最后一个 assistant 轮之后的消息，续接失败时新建会话发送完整历史；其余无 session 请求相互独立
 - **登记的键**：在生成媒体下载内联后，按回答正文、渲染后的正文、带来源链接的正文、Gemini 结构化内容段（`inlineData`、`executableCode`、`codeExecutionResult`，含流式正文在前的顺序）与 Responses `image_generation_call` 回传形态各算一次并去重；工具调用参数按键排序，工具调用 ID、思考块与 `cache_control` 不参与

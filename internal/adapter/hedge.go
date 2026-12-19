@@ -152,8 +152,7 @@ func FirstEventP95(model string) (p95 time.Duration, samples int, ready bool) {
 // hedgeDelay 返回模型的原请求等待首事件多久后发起备用请求，不发起时第二个返回值为 false
 func hedgeDelay(model string) (time.Duration, bool) {
 	settings := hedgeSettings.Load()
-	model = gemini.CanonicalModelID(model)
-	if !slices.ContainsFunc(settings.Models, func(id string) bool { return gemini.CanonicalModelID(id) == model }) {
+	if !slices.ContainsFunc(settings.Models, func(id string) bool { return gemini.ModelPolicyMatch(id, model) }) {
 		return 0, false
 	}
 	if !settings.Auto {

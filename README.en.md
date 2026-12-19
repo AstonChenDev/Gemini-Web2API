@@ -29,10 +29,10 @@ Convert Google Gemini Web into OpenAI, Claude, and Gemini compatible APIs.
 | Model ID | Name | Website description / capability | Input window | Default |
 | --- | --- | --- | ---: | --- |
 | `gemini-4-hydrogen` | 4 Hydrogen | All-around help | 32,768-1,048,576 | Yes |
-| `gemini-4-carbon` | 4 Carbon | Most complex work | 32,768-1,048,576 |  |
-| `gemini-4-neon` | 4 Neon | Deeper analysis | 32,768-1,048,576 |  |
+| `gemini-carbon` (legacy `gemini-4-carbon`) | Carbon | Most complex work | 32,768-1,048,576 |  |
+| `gemini-neon` (legacy `gemini-4-neon`) | Neon | Deeper analysis | 32,768-1,048,576 |  |
 | `gemini-auto` | Auto | Adapts to your needs | 32,768-1,048,576 |  |
-| `gemini-4-hydrogen-task`, `gemini-4-carbon-task`, `gemini-4-neon-task` | Task | Tasks performed on your behalf |  |  |
+| `gemini-4-hydrogen-task`, `gemini-carbon-task` (legacy `gemini-4-carbon-task`), `gemini-neon-task` (legacy `gemini-4-neon-task`) | Task | Tasks performed on your behalf |  |  |
 | `gemini-default` | Default | Each account's official default model |  |  |
 | `gemini-3.1-flash-image` | Nano Banana 2 | Image generation and editing |  |  |
 | `gemini-gif` | GIF | Animated GIF generation and editing (Create image) |  |  |
@@ -45,7 +45,7 @@ Convert Google Gemini Web into OpenAI, Claude, and Gemini compatible APIs.
 
 - **Model catalog**: at startup the service reads each account's live Gemini Web model catalog and official tools; `/v1/models` is the runtime source of truth. IDs are derived from the model names in the website menu, the website's usage descriptions become `description`, and new models appear automatically; model IDs may carry a `models/` or `google/` prefix
 - **Visible models**: the Models page in the console toggles whether each model is exposed in the API, writing `HIDDEN_MODELS` back to `.env` and taking effect immediately; `gemini-canvas`, `gemini-guided-learning`, and Google pre-made Gems (`predefined-gems`) are hidden by default while custom Gems, regular models, and newly added upstream models stay open; hidden models are omitted from `/v1/models` and return 403 stating the model is closed in settings
-- **Model renames**: when the website renames the same backend model in the same menu position, the old ID keeps working and resolves to the renamed model, and `/v1/models` lists the old ID with `alias_of` pointing to its current ID; when a different model takes over the position, the previous model's ID is retired with it. Renames are stored in `data/requests.db` and survive restarts, and old IDs in `MODEL_MAPPING`, `MODEL_ACCOUNTS`, and `FIRST_EVENT_HEDGE_MODELS` keep working
+- **Model renames**: when the website renames the same backend model in the same menu position, the old ID keeps working and resolves to the renamed model, and `/v1/models` lists the old ID with `alias_of` pointing to its current ID; when a different model takes over the position, the previous model's ID is retired with it. Renames are stored in `data/requests.db` and survive restarts. Known Neon and Carbon legacy IDs (`gemini-4-neon`, `gemini-4-carbon`, and their Task IDs) also work without a previous catalog, and both current and legacy IDs work in `MODEL_MAPPING`, `MODEL_ACCOUNTS`, `FIRST_EVENT_HEDGE_MODELS`, and `MODEL_GENERATION_LIMITS`
 - **Subscription tiers**: a model that only a higher subscription tier offers returns 403 with the required tier and the current accounts' tiers
 - **Catalog fields**: `available_account_count` is the number of usable accounts, `default` marks the default model, and `thinking_levels` lists the available thinking levels
 - **Tool models**: tool IDs appear only for accounts that have the corresponding official tool and run on that account's official default model
@@ -428,9 +428,9 @@ Use `http://127.0.0.1:8007/v1` as the OpenAI SDK base URL. Claude and Google Gen
 | `ACCOUNT_ORDER` | Account IDs that `fill-first` uses in turn among accounts with the same context window, separated by commas | empty |
 | `MODEL_ACCOUNTS` | Accounts each model may use, as `model-id:account\|account` items separated by commas | empty |
 | `FIRST_EVENT_HEDGE` | First-output backup request: `auto`, a wait in seconds, or `off` | `off` |
-| `FIRST_EVENT_HEDGE_MODELS` | Model IDs that send first-output backup requests, separated by commas | `gemini-4-carbon` |
+| `FIRST_EVENT_HEDGE_MODELS` | Model IDs that send first-output backup requests, separated by commas; Neon and Carbon legacy IDs are accepted | `gemini-carbon` |
 | `FIRST_EVENT_TIMEOUT` | Longest time a single attempt waits for its first upstream event after acquiring an account before cancelling and switching: `off` or positive integer seconds | `off` |
-| `MODEL_GENERATION_LIMITS` | Per-model generation timeouts and retry counts, editable live in the console | Only `gemini-4-neon` |
+| `MODEL_GENERATION_LIMITS` | Per-model generation timeouts and retry counts, editable live in the console; Neon and Carbon legacy IDs are accepted | Only `gemini-neon` |
 | `MAX_ACCOUNT_SWITCHES` | How many times one request may switch accounts after a non-quota error such as a 5xx or a dropped stream; `0` keeps the first account | empty (each available account is tried once) |
 | `MAX_QUOTA_SWITCHES` | Maximum account switches on quota exhaustion or rate limits (429) within one request: `off` for unlimited, `0` to disable switching, or a positive integer | `off` |
 | `ACCOUNT_SWITCH_INTERVAL` | Minimum wait in seconds from a failed attempt before switching to the next account within one request: `off` or positive integer seconds | `off` |
@@ -451,10 +451,10 @@ The `--auth` and `--listen` flags override auth paths and the listener address; 
 
 Open **Settings → Upstream & routing → Timeouts and retries by model**, choose or enter a model ID, edit its limits and save. New requests use the saved settings immediately. Active generations keep their original limits. Remove a row and save to restore global settings for that model. Process environment overrides are read-only in the console.
 
-Only `gemini-4-neon` has an override by default. All times are in seconds. Streaming and non-streaming requests use the same limits.
+Only `gemini-neon` has an override by default. The legacy ID `gemini-4-neon` points to the same policy. All times are in seconds. Streaming and non-streaming requests use the same limits.
 
 ```dotenv
-MODEL_GENERATION_LIMITS='{"gemini-4-neon":{"first_event_timeout":60,"first_text_timeout":180,"stream_idle_timeout":120,"max_account_switches":0,"max_regenerations":0}}'
+MODEL_GENERATION_LIMITS='{"gemini-neon":{"first_event_timeout":60,"first_text_timeout":180,"stream_idle_timeout":120,"max_account_switches":0,"max_regenerations":0}}'
 ```
 
 - Each attempt has 60 seconds to receive the first content event and 180 seconds to receive nonblank text from the primary candidate. Thinking counts only toward the first event.

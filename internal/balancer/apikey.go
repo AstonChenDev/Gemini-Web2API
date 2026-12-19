@@ -93,9 +93,8 @@ func (p *AccountPool) SetModelAccounts(accounts map[string][]string) {
 
 // modelBinding 返回模型绑定的账号：绑定中的模型 ID 与 modelID 都换成改名后的当前 ID 再比较，调用方持有 p.mu
 func (p *AccountPool) modelBinding(modelID string) ([]string, bool) {
-	current := gemini.CanonicalModelID(modelID)
 	for model, ids := range p.modelAccounts {
-		if gemini.CanonicalModelID(model) == current {
+		if gemini.ModelPolicyMatch(model, modelID) {
 			return ids, true
 		}
 	}

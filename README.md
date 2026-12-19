@@ -29,10 +29,10 @@
 | 模型 ID | 名称 | 官网说明 / 能力 | 输入窗口 | 默认 |
 | --- | --- | --- | ---: | --- |
 | `gemini-4-hydrogen` | 4 Hydrogen | All-around help | 32,768–1,048,576 | 是 |
-| `gemini-4-carbon` | 4 Carbon | Most complex work | 32,768–1,048,576 |  |
-| `gemini-4-neon` | 4 Neon | Deeper analysis | 32,768–1,048,576 |  |
+| `gemini-carbon`（旧名 `gemini-4-carbon`） | Carbon | Most complex work | 32,768–1,048,576 |  |
+| `gemini-neon`（旧名 `gemini-4-neon`） | Neon | Deeper analysis | 32,768–1,048,576 |  |
 | `gemini-auto` | Auto | Adapts to your needs | 32,768–1,048,576 |  |
-| `gemini-4-hydrogen-task`、`gemini-4-carbon-task`、`gemini-4-neon-task` | Task | 代为执行任务 |  |  |
+| `gemini-4-hydrogen-task`、`gemini-carbon-task`（旧名 `gemini-4-carbon-task`）、`gemini-neon-task`（旧名 `gemini-4-neon-task`） | Task | 代为执行任务 |  |  |
 | `gemini-default` | Default | 各账号的官方默认模型 |  |  |
 | `gemini-3.1-flash-image` | Nano Banana 2 | 图片生成与编辑 |  |  |
 | `gemini-gif` | GIF | 动图生成与编辑（Create image） |  |  |
@@ -45,7 +45,7 @@
 
 - **模型目录**：服务启动时读取各账号的 Gemini Web 模型目录与官网工具，运行后以 `/v1/models` 为准；模型 ID 由官网菜单的型号名生成，官网的用途说明作为 `description`，账号收到新模型后自动公开；模型 ID 可带 `models/` 或 `google/` 前缀
 - **开放模型**：管理端“模型”页可逐个选择模型是否在 API 中开放，保存为 `HIDDEN_MODELS` 写回 `.env` 并立即生效；默认隐藏 `gemini-canvas`、`gemini-guided-learning` 与 Google 预置 Gem（`predefined-gems`），账号自建 Gem、普通模型与上游新增模型默认开放；隐藏的模型不出现在 `/v1/models`，请求时返回 403 说明已在设置中关闭
-- **模型改名**：官网给同一位置的同一模型改名后，旧 ID 继续可用并解析到改名后的模型，`/v1/models` 以 `alias_of` 写明旧 ID 的去向；同一位置换成另一个模型时，原模型的 ID 随原模型下架。改名记录保存在 `data/requests.db`，重启后仍然有效，`MODEL_MAPPING`、`MODEL_ACCOUNTS` 与 `FIRST_EVENT_HEDGE_MODELS` 中的旧 ID 同样生效
+- **模型改名**：官网给同一位置的同一模型改名后，旧 ID 继续可用并解析到改名后的模型，`/v1/models` 以 `alias_of` 写明旧 ID 的去向；同一位置换成另一个模型时，原模型的 ID 随原模型下架。改名记录保存在 `data/requests.db`，重启后仍然有效。Neon 与 Carbon 的已知旧 ID（`gemini-4-neon`、`gemini-4-carbon` 及对应 Task ID）在没有历史目录时也可用，`MODEL_MAPPING`、`MODEL_ACCOUNTS`、`FIRST_EVENT_HEDGE_MODELS` 与 `MODEL_GENERATION_LIMITS` 中的新旧 ID 均可互换
 - **订阅层级**：只有更高订阅层级才有的模型返回 403，写明所需层级与当前账号的层级
 - **目录字段**：`available_account_count` 是可用账号数，`default` 标出默认模型，`thinking_levels` 列出可选思考强度
 - **工具模型**：工具 ID 只在账号具备对应官网工具时出现，由该账号的官网默认模型执行
@@ -428,9 +428,9 @@ OpenAI SDK 的 base URL 使用 `http://127.0.0.1:8007/v1`；Claude 和 Google Ge
 | `ACCOUNT_ORDER` | `fill-first` 在上下文窗口相同的账号中依次使用的账号 ID，多个用逗号分隔 | 空 |
 | `MODEL_ACCOUNTS` | 模型可用的账号，每项 `模型 ID:账号\|账号`，多项用逗号分隔 | 空 |
 | `FIRST_EVENT_HEDGE` | 首个输出备用请求：`auto`、等待秒数或 `off` | `off` |
-| `FIRST_EVENT_HEDGE_MODELS` | 发起首个输出备用请求的模型 ID，多个用逗号分隔 | `gemini-4-carbon` |
+| `FIRST_EVENT_HEDGE_MODELS` | 发起首个输出备用请求的模型 ID，多个用逗号分隔；Neon、Carbon 的旧 ID 同样可用 | `gemini-carbon` |
 | `FIRST_EVENT_TIMEOUT` | 单次尝试从取得账号起等待首个上游事件的最长时间，到时取消并换号：`off` 或正整数秒 | `off` |
-| `MODEL_GENERATION_LIMITS` | 按模型设置生成超时和重试次数，支持在管理端即时修改 | 仅覆盖 `gemini-4-neon` |
+| `MODEL_GENERATION_LIMITS` | 按模型设置生成超时和重试次数，支持在管理端即时修改；Neon、Carbon 的旧 ID 同样可用 | 仅覆盖 `gemini-neon` |
 | `MAX_ACCOUNT_SWITCHES` | 上游返回 5xx、断流等非额度错误时一个请求最多换几次账号，`0` 为不换号 | 空（每个可用账号各试一次） |
 | `MAX_QUOTA_SWITCHES` | 同一请求内因额度用尽或频率限制（429）切换账号的次数上限：`off` 不限、`0` 不换号或正整数 | `off` |
 | `ACCOUNT_SWITCH_INTERVAL` | 同一请求内前一个账号失败后，换到下一个账号前从上次失败起等待的最短秒数：`off` 或正整数秒 | `off` |
@@ -451,10 +451,10 @@ OpenAI SDK 的 base URL 使用 `http://127.0.0.1:8007/v1`；Claude 和 Google Ge
 
 在 **设置 → 上游与调度 → 按模型设置超时与重试** 中选择或填写模型 ID，修改后点「保存」。配置写入 `.env` 后立即用于新请求，正在生成的请求继续使用原策略。删除模型所在行并保存可恢复该模型的全局设置。由进程环境变量指定的设置在界面中只读。
 
-默认仅对 `gemini-4-neon` 启用以下策略。时间单位为秒，流式与非流式共用，首事件和首段正文均从每次尝试开始计时。
+默认仅对 `gemini-neon` 启用以下策略。旧 ID `gemini-4-neon` 仍然指向同一策略。时间单位为秒，流式与非流式共用，首事件和首段正文均从每次尝试开始计时。
 
 ```dotenv
-MODEL_GENERATION_LIMITS='{"gemini-4-neon":{"first_event_timeout":60,"first_text_timeout":180,"stream_idle_timeout":120,"max_account_switches":0,"max_regenerations":0}}'
+MODEL_GENERATION_LIMITS='{"gemini-neon":{"first_event_timeout":60,"first_text_timeout":180,"stream_idle_timeout":120,"max_account_switches":0,"max_regenerations":0}}'
 ```
 
 - 首个内容事件需在 60 秒内到达。思考计入首事件，只有主候选的非空白正文才能解除 180 秒的正文等待限制。

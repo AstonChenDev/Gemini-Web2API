@@ -202,6 +202,25 @@ func catalogOf(accounts []balancer.CatalogAccount) []CatalogModel {
 		target.Hidden = target.Hidden || config.IsModelHidden(old, false)
 		models = append(models, target)
 	}
+	knownRenames := gemini.KnownModelRenames()
+	knownOlds := make([]string, 0, len(knownRenames))
+	for old := range knownRenames {
+		knownOlds = append(knownOlds, old)
+	}
+	sort.Strings(knownOlds)
+	for _, old := range knownOlds {
+		current := knownRenames[old]
+		target, ok := byID[current]
+		if !ok {
+			continue
+		}
+		if _, exists := byID[old]; exists {
+			continue
+		}
+		target.ID, target.AliasOf, target.Default = old, current, false
+		target.Hidden = target.Hidden || config.IsModelHidden(old, false)
+		models = append(models, target)
+	}
 	return models
 }
 
