@@ -3,6 +3,7 @@ package adapter
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -146,5 +147,99 @@ func TestGenerationUsesReservedSlotAndReleasesIt(t *testing.T) {
 	}
 	if got := client.Pending(); got != 0 {
 		t.Fatalf("request slots after failure = %d, want 0", got)
+	}
+}
+
+// TestLocalExclusiveCapacity 本机工具独占跨客户端替换保留，普通对话仍可使用其他空闲槽。
+func TestLocalExclusiveCapacity(t *testing.T) {
+	const local = "gemini-neon-task-local"
+	const chat = "gemini-neon"
+	models := []gemini.Model{{ID: chat}, {ID: local, Feature: gemini.FeatureTask, CustomAppID: "app-test"}}
+	pool := balancer.NewAccountPool(time.Minute, time.Minute)
+	client := newClientWithModelSlots(t, "one", models, 2)
+	pool.Add(client, "one")
+	reserve := func(model string) *generationStart {
+		t.Helper()
+		start, err := startGeneration(t.Context(), pool, "", sessionCreate, model)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(start.close)
+		return start
+	}
+	first := reserve(local)
+	if !first.localExclusive || !pool.LocalBusy("one") {
+		t.Fatal("本机工具请求未独占账号")
+	}
+	checkBusy := func() {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		if start, err := startGeneration(ctx, pool, "", sessionCreate, local); !errors.Is(err, balancer.ErrNoRequestSlot) {
+			if start != nil {
+				start.close()
+			}
+			t.Fatalf("本机工具独占中，预期立即拒绝，实际错误 %v", err)
+		}
+	}
+	checkBusy()
+	normal := reserve(chat)
+	if normal.localExclusive || client.Pending() != 2 {
+		t.Fatal("普通对话未使用剩余请求槽")
+	}
+	normal.close()
+	replacement := newClientWithModelSlots(t, "one", models, 2)
+	pool.SetClient("one", replacement)
+	checkBusy()
+	first.close()
+	if pool.LocalBusy("one") || client.Pending() != 0 {
+		t.Fatal("未释放原请求槽或本机工具独占标记")
+	}
+	reserve(local).close()
+	if pool.LocalBusy("one") || replacement.Pending() != 0 {
+		t.Fatal("替换后的客户端未释放本机工具请求槽")
+	}
+}
+
+// TestKnownAliasesShareCatalogAndCooldown 验证无历史目录时的公开别名、账号计数和冷却。
+func TestKnownAliasesShareCatalogAndCooldown(t *testing.T) {
+	pool := balancer.NewAccountPool(time.Minute, time.Minute)
+	const old, current = "gemini-4-neon", "gemini-neon"
+	pool.Add(newClientWithModels(t, "new", []gemini.Model{{ID: current}}), "new")
+	assertCatalog := func(accounts int) {
+		t.Helper()
+		counts := make(map[string]int)
+		for _, model := range Catalog(pool) {
+			if model.ID != old && model.ID != current {
+				continue
+			}
+			counts[model.ID]++
+			if model.AccountCount != accounts || (accounts == 1 && model.ID == old && model.AliasOf != current) {
+				t.Fatalf("模型目录不一致: %+v", model)
+			}
+		}
+		if counts[old] != 1 || counts[current] != 1 {
+			t.Fatalf("别名缺失或重复: %v", counts)
+		}
+	}
+	assertCatalog(1)
+	pool.Add(newClientWithModels(t, "stale", []gemini.Model{{ID: old}}), "stale")
+	assertCatalog(2)
+	pool.SetModelAccounts(map[string][]string{old: {"stale"}, current: {"new"}})
+	for _, id := range []string{old, current} {
+		start, err := startGeneration(t.Context(), pool, "", sessionCreate, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		start.close()
+		if start.accountID != "new" {
+			t.Fatalf("%s 未优先使用当前 ID 的绑定: %s", id, start.accountID)
+		}
+	}
+	pool.RestoreCooldowns([]balancer.Cooldown{{Account: "new", Model: old, Until: time.Now().Add(time.Minute), Reason: "rate_limited"}})
+	for _, id := range []string{old, current} {
+		if _, err := startGeneration(t.Context(), pool, "", sessionCreate, id); !errors.Is(err, balancer.ErrNoRequestSlot) {
+			t.Fatalf("%s 未沿用旧 ID 冷却: %v", id, err)
+		}
 	}
 }

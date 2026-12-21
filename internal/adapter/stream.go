@@ -29,6 +29,8 @@ type generationMedia struct {
 	aspectRatio string
 	// imageCount 为 Create image 一次生成的张数
 	imageCount int
+	// thinkingExplicit 表示客户端显式指定了思考强度，-task 模型据此允许使用同一模型 Chat 策略支持的档位
+	thinkingExplicit bool
 }
 
 type generationResult struct {
@@ -44,6 +46,8 @@ type generationResult struct {
 	Truncated bool
 	// FirstEventTokens 是首个上游内容分块已包含的输出 token 数，用于扣除首块后计算平均速度
 	FirstEventTokens int
+	// MCPCalls 是本轮请求经官网自定义应用回调本机 MCP 服务执行的工具调用
+	MCPCalls []gemini.MCPToolCall
 }
 
 type adapterEmitError struct{ err error }
@@ -101,6 +105,7 @@ type streamProjection struct {
 	// textRewritten 表示上游改写过已发出的正文
 	textRewritten bool
 	visibleOutput bool
+	holdLocalText bool
 }
 
 func newStreamProjection(bridge ToolBridge, includeThought bool) *streamProjection {
@@ -116,15 +121,28 @@ func newStreamProjection(bridge ToolBridge, includeThought bool) *streamProjecti
 	}
 }
 
+func (p *streamProjection) holdForLocalMCP() {
+	if p == nil {
+		return
+	}
+	p.holdLocalText = true
+	p.bufferText = true
+	p.gateCalls = false
+}
+
 func (p *streamProjection) project(event gemini.Event, emit func(gemini.Event) error) error {
 	if usageOnly(event) && !p.visibleOutput {
+		holdLocal := p.holdLocalText
 		*p = *newStreamProjection(p.bridge, p.includeThought)
+		if holdLocal {
+			p.holdForLocalMCP()
+		}
 		return nil
 	}
 	if event.Candidate != 0 {
 		return nil
 	}
-	if event.Kind == gemini.EventCode || event.Kind == gemini.EventMedia {
+	if event.Kind == gemini.EventCode || event.Kind == gemini.EventMedia || event.Kind == gemini.EventMCPTool {
 		p.bufferText = true
 		p.gateCalls = false
 		return nil
@@ -371,6 +389,7 @@ type generationStart struct {
 	rebuildable    bool
 	client         *gemini.Client
 	accountID      string
+	localExclusive bool
 	releaseSlot    func()
 	releaseSession func()
 }
@@ -415,11 +434,11 @@ func startGeneration(ctx context.Context, pool *balancer.AccountPool, sessionKey
 	if start.newSession {
 		selectionKey = ""
 	}
-	client, accountID, release, err := pool.AcquireForModel(ctx, selectionKey, model, nil)
+	client, accountID, release, localExclusive, err := pool.AcquireForGeneration(ctx, selectionKey, model, nil)
 	if err == nil && client == nil && selectionKey != "" && accountID != "" {
 		if rebuildable {
 			start.sessionKey, start.newSession = "", true
-			client, accountID, release, err = pool.AcquireForModel(ctx, "", model, nil)
+			client, accountID, release, localExclusive, err = pool.AcquireForGeneration(ctx, "", model, nil)
 		} else {
 			err = unavailableConversationAccount(ctx, pool, accountID, model)
 		}
@@ -431,6 +450,7 @@ func startGeneration(ctx context.Context, pool *balancer.AccountPool, sessionKey
 		start.close()
 		return nil, err
 	}
+	start.localExclusive = localExclusive
 	start.client, start.accountID, start.releaseSlot = client, accountID, release
 	return start, nil
 }
@@ -466,9 +486,9 @@ func runGenerationAttempts(
 	}
 	defer start.close()
 	return generateWithAccounts(ctx, pool, start, bridge, onEvent, projection,
-		func(key string, newSession bool, tools ToolBridge) attemptRunner {
+		func(key string, newSession bool, tools ToolBridge, localCalled *atomic.Bool) attemptRunner {
 			return func(ctx context.Context, client *gemini.Client, id string, emit func(gemini.Event) error) (generationResult, error) {
-				return runGenerationWithClient(ctx, pool, client, id, key, newSession, start.model, responseID, media, thinkingLevel, tools, prepare, emit)
+				return runGenerationWithClient(ctx, pool, client, id, key, newSession, start.model, responseID, media, thinkingLevel, tools, prepare, localCalled, emit)
 			}
 		})
 }
@@ -482,7 +502,7 @@ func generateWithAccounts(
 	bridge ToolBridge,
 	onEvent func(gemini.Event) error,
 	projection *streamProjection,
-	runner func(key string, newSession bool, tools ToolBridge) attemptRunner,
+	runner func(key string, newSession bool, tools ToolBridge, localCalled *atomic.Bool) attemptRunner,
 ) (generationResult, string, error) {
 	trace := logging.FromContext(ctx)
 	visibleOutput := func() bool { return projection != nil && projection.visibleOutput }
@@ -540,11 +560,11 @@ func generateWithAccounts(
 		if pinned != "" {
 			excluded = pool.OtherAccounts(pinned)
 		}
-		client, accountID, releaseRequest := start.client, start.accountID, start.releaseSlot
+		client, accountID, releaseRequest, localExclusive := start.client, start.accountID, start.releaseSlot, start.localExclusive
 		start.client, start.accountID, start.releaseSlot = nil, "", nil
 		if client == nil {
 			var err error
-			client, accountID, releaseRequest, err = pool.AcquireForModel(ctx, selectionKey, requestedModel, excluded)
+			client, accountID, releaseRequest, localExclusive, err = pool.AcquireForGeneration(ctx, selectionKey, requestedModel, excluded)
 			if err != nil {
 				return generationResult{}, accountID, err
 			}
@@ -578,18 +598,25 @@ func generateWithAccounts(
 			retryPending = false
 		}
 		if projection != nil && !projection.visibleOutput {
+			holdLocal := projection.holdLocalText
 			*projection = *newStreamProjection(projection.bridge, projection.includeThought)
-		}
-		run := runner(sessionKey, newSession, bridge)
-		var target *hedgeTarget
-		if delay, ok := hedgeDelay(requestedModel); ok && (newSession || rebuildable) {
-			hedgeSessionKey := ""
-			if newSession {
-				hedgeSessionKey = sessionKey
+			if holdLocal {
+				projection.holdForLocalMCP()
 			}
-			target = &hedgeTarget{delay: delay, excluded: excludedAccountIDs, run: runner(hedgeSessionKey, true, bridge)}
 		}
-		result, winnerID, err := raceFirstEvent(ctx, pool, requestedModel, client, accountID, releaseRequest, run, onEvent, target, limits)
+		var attemptLocalCalled atomic.Bool
+		run := runner(sessionKey, newSession, bridge, &attemptLocalCalled)
+		var target *hedgeTarget
+		if !localExclusive {
+			if delay, ok := hedgeDelay(requestedModel); ok && (newSession || rebuildable) {
+				hedgeSessionKey := ""
+				if newSession {
+					hedgeSessionKey = sessionKey
+				}
+				target = &hedgeTarget{delay: delay, excluded: excludedAccountIDs, run: runner(hedgeSessionKey, true, bridge, &attemptLocalCalled)}
+			}
+		}
+		result, winnerID, err := raceFirstEvent(ctx, pool, requestedModel, client, accountID, releaseRequest, !localExclusive, run, onEvent, target, limits)
 		accountID = winnerID
 		if err == nil {
 			result.Model = cmp.Or(result.Model, requestedModel)
@@ -608,6 +635,20 @@ func generateWithAccounts(
 		}
 		if ctx.Err() != nil {
 			return generationResult{}, accountID, err
+		}
+		if attemptLocalCalled.Load() {
+			status := upstreamStatus(err)
+			if status < 400 {
+				status = http.StatusBadGateway
+			}
+			trace.AttemptFailed(accountID, status, err)
+			return generationResult{}, accountID, &gemini.ProtocolError{
+				HTTPStatus: status,
+				Code:       status,
+				Message:    fmt.Sprintf("本机工具已执行，停止自动重试或重新生成以免重复执行：%s", err.Error()),
+				Retryable:  false,
+				Cause:      err,
+			}
 		}
 		// 两项都禁用时，续接失败、上下文不足等专用分支也不能绕过限制重发。
 		// 额度耗尽及限频仍由 MAX_QUOTA_SWITCHES 独立控制。
@@ -753,6 +794,13 @@ func accountAttempts(available, limit int) int {
 	return available
 }
 
+// markLocalToolEvent 仅在请求挂载了本机应用时把工具进度事件计为本机工具已执行，避免普通 Task 的 Remy 进度阻断重试
+func markLocalToolEvent(event gemini.Event, model gemini.Model, called *atomic.Bool) {
+	if event.Kind == gemini.EventMCPTool && model.CustomAppID != "" && called != nil {
+		called.Store(true)
+	}
+}
+
 func runGenerationWithClient(
 	ctx context.Context,
 	pool *balancer.AccountPool,
@@ -766,6 +814,7 @@ func runGenerationWithClient(
 	thinkingLevel gemini.ThinkingLevel,
 	bridge ToolBridge,
 	prepare func(*gemini.Client, bool) (string, []gemini.FileData, error),
+	localToolCalled *atomic.Bool,
 	onEvent func(gemini.Event) error,
 ) (generationResult, error) {
 	trace := logging.FromContext(ctx)
@@ -775,11 +824,15 @@ func runGenerationWithClient(
 	if err != nil {
 		return generationResult{}, &gemini.ProtocolError{HTTPStatus: 404, Message: err.Error()}
 	}
+	if model.CustomAppID != "" {
+		trace.SetLocalMCP(true)
+	}
 	var conversation *gemini.ConversationState
 	continuation := false
 	branch := false
 	contextTokens := 0
 	existingCID := ""
+	existingSaved := false
 	if sessionKey != "" {
 		var boundAccountID string
 		var ok bool
@@ -794,7 +847,7 @@ func runGenerationWithClient(
 		} else {
 			continuation = true
 			snapshot := conversation.Snapshot()
-			existingCID = snapshot.CID
+			existingCID, existingSaved = snapshot.CID, snapshot.Saved
 			branch = !conversations.isLatest(snapshot)
 		}
 		if boundAccountID != accountID {
@@ -861,6 +914,7 @@ func runGenerationWithClient(
 			metadata.ModelName = actualProviderModel(client, model, event.Metadata)
 			event.Metadata = &metadata
 		}
+		markLocalToolEvent(event, model, localToolCalled)
 		if err := accumulator.Apply(event); err != nil {
 			return err
 		}
@@ -897,17 +951,36 @@ func runGenerationWithClient(
 		return nil
 	}
 	var createdSessions []gemini.ConversationSnapshot
+	var localReqID string
+	var localToolCalledFn func() bool
+	var mcpCalls []gemini.MCPToolCall
+	takenLocal := false
+	if model.CustomAppID != "" {
+		localReqID = beginLocalMCPRequest(accountID)
+		localToolCalledFn = func() bool {
+			return localMCPToolCalled(localReqID)
+		}
+	}
+	defer func() {
+		if localReqID != "" && !takenLocal {
+			if _, called := finishLocalMCPRequest(localReqID); called && localToolCalled != nil {
+				localToolCalled.Store(true)
+			}
+		}
+	}()
 	err = client.Stream(streamCtx, gemini.GenerateRequest{
-		Prompt:        prompt,
-		Model:         model.ID,
-		ThinkingLevel: thinkingLevel,
-		Feature:       feature,
-		AspectRatio:   media.aspectRatio,
-		ImageCount:    media.imageCount,
-		Files:         files,
-		Conversation:  conversation,
-		Branch:        branch,
-		ClientTools:   len(bridge.Definitions) > 0,
+		Prompt:           prompt,
+		Model:            model.ID,
+		ThinkingLevel:    thinkingLevel,
+		ThinkingExplicit: allowTaskThinking(media.thinkingExplicit),
+		Feature:          feature,
+		AspectRatio:      media.aspectRatio,
+		ImageCount:       media.imageCount,
+		Files:            files,
+		Conversation:     conversation,
+		Branch:           branch,
+		ClientTools:      len(bridge.Definitions) > 0,
+		LocalToolCalled:  localToolCalledFn,
 		OnSession: func(snapshot gemini.ConversationSnapshot) {
 			if snapshot.CID != "" {
 				createdSessions = append(createdSessions, snapshot)
@@ -917,27 +990,17 @@ func runGenerationWithClient(
 	if len(createdSessions) == 0 && accumulator.Session.CID != "" {
 		createdSessions = append(createdSessions, accumulator.Session)
 	}
-	savedOnly := model.Feature.SavedChatOnly() || feature.SavedChatOnly() || model.FormatOption != 0
-	deleteLevel := thinkingLevel
-	if deleteLevel == 0 && len(model.ThinkingLevels) > 0 {
-		deleteLevel = model.ThinkingLevels[0]
-	}
 	for _, snapshot := range createdSessions {
 		if snapshot.CID == "" {
 			continue
 		}
-		if !conversations.isTemporary(snapshot.CID) {
-			// Neon 和 Carbon 兼容模式也会生成普通会话，以本次尝试实际使用的会话类型为准。
-			// 没有收到 OnSession 回调时保留原有的工具与媒体清理判断。
-			saved := snapshot.Saved || len(bridge.Definitions) > 0 || savedOnly
-			if snapshot.CID == existingCID || !client.TemporaryChats() || !saved {
-				continue
-			}
+		if !conversations.isTemporary(snapshot.CID) && (!client.TemporaryChats() || !snapshot.Saved || snapshot.CID == existingCID && existingSaved) {
+			continue
 		}
 		if snapshot.ModelMode == 0 {
 			snapshot.ModelMode = model.Mode
 		}
-		conversations.markTemporaryChat(snapshot, accountID, model.Variant, deleteLevel)
+		conversations.markTemporaryChat(snapshot, accountID, model.Variant, snapshot.ThinkingLevel)
 	}
 	if (cutter != nil && cutter.matched != "" || limit != nil && limit.hit) && errors.Is(err, context.Canceled) && ctx.Err() == nil {
 		err = nil
@@ -1064,6 +1127,17 @@ func runGenerationWithClient(
 	}
 	result.Truncated = truncated
 	result.FirstEventTokens = firstEventTokens
+	if localReqID != "" && !takenLocal {
+		var called bool
+		mcpCalls, called = finishLocalMCPRequest(localReqID)
+		if called && localToolCalled != nil {
+			localToolCalled.Store(true)
+		}
+		takenLocal = true
+	}
+	if model.CustomAppID != "" {
+		result.MCPCalls = mcpCalls
+	}
 	return result, nil
 }
 

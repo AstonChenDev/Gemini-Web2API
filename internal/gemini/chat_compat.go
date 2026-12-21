@@ -28,7 +28,7 @@ func SetCarbonCompat(enabled bool) {
 }
 
 // chatCompatibility 仅处理登录账号的普通新对话。Neon 可使用同档兼容参数，
-// Carbon 仍限默认档和 Low。只检查当前账号的目录，不改写请求的思考强度。
+// Carbon 仍限默认档和 Low。按当前账号的目录核对 Task 和档位，不改写请求的思考强度。
 func (c *Client) chatCompatibility(catalog ModelCatalog, model Model, request GenerateRequest) chatCompat {
 	var mode chatCompat
 	switch {
@@ -81,4 +81,34 @@ func (mode chatCompat) apply(inner []any) {
 		inner[96] = 1
 		inner[98] = 1
 	}
+}
+
+// matchesChatName 只接受已知名称，或同一 hash 的目录改名。不能仅凭 mode
+// 识别模型，否则后续占用相同位置的其他模型也可能收到兼容参数。
+func (m Model) matchesChatName(account, original string) bool {
+	if m.ID == original || m.ID == chatRenames[original] {
+		return true
+	}
+	modelNames.RLock()
+	defer modelNames.RUnlock()
+	if m.Hash == "" || m.Position == "" || !slices.Contains(modelNames.groups[original], m.ID) {
+		return false
+	}
+	// 改名后才导入的账号可以复用同层级、位置和 hash 均相同的改名证据。
+	tier := modelNames.catalogs[account].Tier
+	for _, catalog := range modelNames.catalogs {
+		if catalog.Tier != tier {
+			continue
+		}
+		for _, entry := range catalog.Entries {
+			if entry.Position != m.Position || entry.Hash != m.Hash {
+				continue
+			}
+			if entry.ID == original || entry.ID == chatRenames[original] ||
+				entry.Original == original || entry.Original == chatRenames[original] {
+				return true
+			}
+		}
+	}
+	return false
 }

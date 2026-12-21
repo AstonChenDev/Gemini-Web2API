@@ -20,6 +20,7 @@ func compatCatalog(mode chatCompat, id string) (ModelCatalog, Model) {
 			m.ID, m.DisplayName = id, "Carbon"
 		}
 	}
+	m.ServedNames = []string{m.DisplayName}
 	m.ThinkingLevels = []ThinkingLevel{ThinkingLow, ThinkingMedium, ThinkingHigh}
 	catalog := ModelCatalog{lookup: make(map[string]int), personalIntelligence: true}
 	catalog.add(m)
@@ -140,6 +141,8 @@ func testChatCompatStream(t *testing.T, mode chatCompat, id string) {
 		{"failure", true, ThinkingLow, true, ErrUpstreamFailureText},
 		{"downgrade", true, ThinkingLow, true, ErrModelMismatch},
 		{"wrong hash", true, ThinkingLow, true, ErrModelMismatch},
+		{"same hash downgrade", true, ThinkingLow, true, ErrModelMismatch},
+		{"native downgrade", false, ThinkingHigh, false, ErrModelMismatch},
 		{"missing identity", true, ThinkingLow, true, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -166,6 +169,9 @@ func testChatCompatStream(t *testing.T, mode chatCompat, id string) {
 				root[39], root[42] = m.Hash, m.DisplayName
 				if tc.wantErr == ErrModelMismatch {
 					root[39], root[42] = "hydrogen", "4 Hydrogen"
+				}
+				if tc.name == "same hash downgrade" || tc.name == "native downgrade" {
+					root[39], root[42] = m.Hash, "3.5 Flash-Lite"
 				}
 				if tc.name == "wrong hash" {
 					root[42] = m.DisplayName
@@ -195,7 +201,7 @@ func testChatCompatStream(t *testing.T, mode chatCompat, id string) {
 			} else if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("got %v, want %v", err, tc.wantErr)
 			}
-			if got.CID != "c_cid1" || got.Saved != tc.wantCompat {
+			if got.CID != "c_cid1" || !got.Saved || got.ThinkingLevel != m.thinkingLevel(tc.level) {
 				t.Fatalf("unexpected cleanup snapshot: %+v", got)
 			}
 			if (err == nil && text != "OK") || (err != nil && text != "") {
@@ -221,11 +227,11 @@ func testChatCompatStream(t *testing.T, mode chatCompat, id string) {
 			if len(inner) != 99 {
 				t.Fatalf("payload length %d", len(inner))
 			}
-			wantFeature, temporary := float64(0), any(float64(1))
+			wantFeature, personal := float64(0), float64(1)
 			if tc.wantCompat {
-				wantFeature, temporary = float64(FeatureTask), nil
+				wantFeature, personal = float64(FeatureTask), 0
 			}
-			if inner[49] != wantFeature || inner[45] != temporary || inner[67] != float64(0) || inner[79] != float64(m.Mode) || inner[80] != float64(m.thinkingLevel(tc.level)) {
+			if inner[49] != wantFeature || inner[45] != nil || inner[67] != personal || inner[79] != float64(m.Mode) || inner[80] != float64(m.thinkingLevel(tc.level)) {
 				t.Fatalf("feature=%v temporary=%v personal=%v mode=%v thinking=%v", inner[49], inner[45], inner[67], inner[79], inner[80])
 			}
 			// 逐槽检查从 WebChannel 实际发出的配置，兼容模式关闭时也核对原始参数。
@@ -247,15 +253,7 @@ func testChatCompatStream(t *testing.T, mode chatCompat, id string) {
 // 测试实际目录观察和多次改名，避免只测试预设别名。
 func TestChatCompatCatalogRenames(t *testing.T) {
 	setCompatForTest(t, true, true)
-	modelNames.Lock()
-	oldRenames, oldCatalogs, oldStore := modelNames.renames, modelNames.catalogs, modelNames.store
-	modelNames.renames, modelNames.catalogs, modelNames.store = nil, nil, nil
-	modelNames.Unlock()
-	t.Cleanup(func() {
-		modelNames.Lock()
-		modelNames.renames, modelNames.catalogs, modelNames.store = oldRenames, oldCatalogs, oldStore
-		modelNames.Unlock()
-	})
+	isolateModelNameState(t)
 	for _, tc := range []struct {
 		mode chatCompat
 		name string
@@ -304,6 +302,11 @@ func TestChatCompatCatalogRenames(t *testing.T) {
 				observeCatalog("other-"+tc.name, "pro", other)
 				observeCatalog(tc.name, "pro", cat)
 				check(tc.mode)
+				fresh := &Client{accountID: "fresh-" + tc.name}
+				observeCatalog(fresh.accountID, "pro", cat)
+				if got := fresh.chatCompatibility(cat, m, GenerateRequest{ThinkingLevel: ThinkingLow}); got != tc.mode {
+					t.Fatalf("改名后导入的账号 %s 未匹配同层级的目录证据: %v", id, got)
+				}
 				m.Hash = "unrelated"
 				cat.models[1].Hash = m.Hash
 				check(compatOff)

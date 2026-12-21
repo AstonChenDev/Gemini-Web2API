@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -80,7 +81,7 @@ func TestGenerationLimitSnapshot(t *testing.T) {
 		}{{fresh, time.Second}, {old, 4 * time.Second}} {
 			began := time.Now()
 			_, _, err := generateWithAccounts(t.Context(), pool, tc.start, ToolBridge{}, nil, nil,
-				func(string, bool, ToolBridge) attemptRunner {
+				func(string, bool, ToolBridge, *atomic.Bool) attemptRunner {
 					return func(ctx context.Context, _ *gemini.Client, _ string, _ func(gemini.Event) error) (generationResult, error) {
 						<-ctx.Done()
 						return generationResult{}, ctx.Err()
@@ -142,7 +143,7 @@ func TestGenerationTimeouts(t *testing.T) {
 				trace, ctx := logging.NewRequest(t.Context(), "POST", "/test", "")
 				defer trace.Finish(504, false)
 				var emitted, tries int
-				runner := func(string, bool, ToolBridge) attemptRunner {
+				runner := func(string, bool, ToolBridge, *atomic.Bool) attemptRunner {
 					return func(ctx context.Context, _ *gemini.Client, _ string, emit func(gemini.Event) error) (generationResult, error) {
 						tries++
 						for _, item := range tc.steps {
@@ -202,7 +203,7 @@ func TestGenerationRetryLimits(t *testing.T) {
 			}
 			var ids []string
 			_, _, err := generateWithAccounts(t.Context(), pool, start, ToolBridge{}, nil, nil,
-				func(string, bool, ToolBridge) attemptRunner {
+				func(string, bool, ToolBridge, *atomic.Bool) attemptRunner {
 					return func(_ context.Context, _ *gemini.Client, id string, _ func(gemini.Event) error) (generationResult, error) {
 						ids = append(ids, id)
 						return generationResult{}, tc.failure
@@ -233,7 +234,7 @@ func TestGenerationCompletionAndCancellation(t *testing.T) {
 				}
 				tries := 0
 				_, _, err := generateWithAccounts(ctx, pool, &generationStart{newSession: true, limits: limits}, ToolBridge{}, nil, nil,
-					func(string, bool, ToolBridge) attemptRunner {
+					func(string, bool, ToolBridge, *atomic.Bool) attemptRunner {
 						return func(ctx context.Context, _ *gemini.Client, _ string, emit func(gemini.Event) error) (generationResult, error) {
 							tries++
 							switch name {
@@ -283,11 +284,14 @@ func TestLimitsAfterCatalogRename(t *testing.T) {
 		t.Fatalf("cold start: %+v", got)
 	}
 	// 先装载策略，再更新目录，下一轮请求应立即使用原有配置。
+	stats := firstEventStats{samples: make(map[string][]firstEventSample)}
+	now := time.Now()
+	stats.observe("gemini-4-neon", now, 3*time.Second)
 	previous := policyRenameStore(gemini.ModelRenames())
 	if err := gemini.LoadModelNames(policyRenameStore{
-		"gemini-neon": {Current: "future-neon", Hash: "n"},
-		"older":       {Current: "future", Hash: "m"},
-		"old":         {Current: "future", Hash: "m"},
+		"gemini-neon": {Current: "future-neon"},
+		"older":       {Current: "future"},
+		"old":         {Current: "future"},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +300,11 @@ func TestLimitsAfterCatalogRename(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	stats.observe("future-neon", now, time.Second)
 	for _, id := range []string{"gemini-4-neon", "gemini-neon", "google/future-neon[1m]"} {
+		if p95, n := stats.p95(id, now); p95 != 3*time.Second || n != 2 {
+			t.Fatalf("改名后 %s 的首事件 p95=%v，样本数=%d", id, p95, n)
+		}
 		if got := limitsForModel(id); got != neon {
 			t.Fatalf("%s: %+v", id, got)
 		}
@@ -322,4 +330,37 @@ func TestLimitsAfterCatalogRename(t *testing.T) {
 	if got := limitsForModel("future-task"); got.firstText != 0 {
 		t.Fatal(got)
 	}
+}
+
+// TestLocalMCPTimeoutAfterToolCall 验证工具进度解除首事件等待，首段正文超时后不能重复执行工具。
+func TestLocalMCPTimeoutAfterToolCall(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pool := testGenerationPool(t)
+		start, err := startGeneration(t.Context(), pool, "", sessionCreate, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer start.close()
+		start.localExclusive = true
+		start.limits = generationLimits{firstEvent: time.Second, firstText: 3 * time.Second, switches: 1, regenerations: 3}
+		began := time.Now()
+		calls := 0
+		_, _, err = generateWithAccounts(t.Context(), pool, start, ToolBridge{}, nil, nil,
+			func(_ string, _ bool, _ ToolBridge, called *atomic.Bool) attemptRunner {
+				return func(ctx context.Context, _ *gemini.Client, _ string, emit func(gemini.Event) error) (generationResult, error) {
+					calls++
+					event := gemini.Event{Kind: gemini.EventMCPTool, Delta: "write_file"}
+					markLocalToolEvent(event, gemini.Model{CustomAppID: "test"}, called)
+					if err := emit(event); err != nil {
+						return generationResult{}, err
+					}
+					<-ctx.Done()
+					return generationResult{}, ctx.Err()
+				}
+			})
+		var protocol *gemini.ProtocolError
+		if !errors.As(err, &protocol) || protocol.HTTPStatus != 504 || protocol.Retryable || calls != 1 || time.Since(began) != 3*time.Second {
+			t.Fatalf("工具已执行，期望 3 秒时返回不可重试的 504，实际 %v，调用 %d 次，等待 %v", err, calls, time.Since(began))
+		}
+	})
 }
